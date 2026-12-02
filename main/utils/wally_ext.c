@@ -5,6 +5,7 @@
 #include "jade_wally_verify.h"
 #include "malloc_ext.h"
 #include "random.h"
+#include <esp_heap_caps.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <stdint.h>
@@ -123,6 +124,27 @@ static struct secp256k1_context_struct* jade_wally_get_secp_ctx(void)
     return ctx->secp_ctx;
 }
 
+#ifdef CONFIG_SPIRAM
+// Ruby: while one task signs a PSBT, libwally's allocations for THAT task go to PSRAM first. A parsed PSBT is
+// thousands of small pieces that would otherwise fill the internal RAM that task stacks and FreeRTOS objects need
+// (big payments crashed on boards with PSRAM). Only public data is allocated there (the PSBT, its maps and the
+// signatures added to it). Everything else, and every other task, keeps the default allocator: libwally also
+// allocates secrets (the BIP39 passphrase salt, generated words), and those must never go to the external chip.
+static volatile TaskHandle_t wally_spiram_task = NULL;
+
+void jade_wally_spiram_window(const bool open) { wally_spiram_task = open ? xTaskGetCurrentTaskHandle() : NULL; }
+
+static void* jade_wally_malloc(const size_t size)
+{
+    if (wally_spiram_task && wally_spiram_task == xTaskGetCurrentTaskHandle()) {
+        return heap_caps_malloc_prefer(size, 2, MALLOC_CAP_DEFAULT | MALLOC_CAP_SPIRAM, MALLOC_CAP_DEFAULT);
+    }
+    return malloc(size);
+}
+
+static void jade_wally_free(void* ptr) { free(ptr); }
+#endif
+
 void jade_wally_init(void)
 {
     JADE_WALLY_VERIFY(wally_init(0));
@@ -134,6 +156,10 @@ void jade_wally_init(void)
     struct wally_operations ops = {
         .struct_size = sizeof(struct wally_operations),
         .secp_context_fn = &jade_wally_get_secp_ctx,
+#ifdef CONFIG_SPIRAM
+        .malloc_fn = &jade_wally_malloc,
+        .free_fn = &jade_wally_free,
+#endif
     };
 
     /* To avoid having a secp ctx go to waste, reuse the wally default ctx

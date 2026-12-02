@@ -389,7 +389,8 @@ bool musig2_create_nonces(const struct wally_psbt* psbt, const struct wally_tx* 
         *errmsg = "Too many inputs for a MuSig2 payment";
         return false;
     }
-    musig2_nonce_t* const nonces = JADE_CALLOC(MUSIG2_MAX_INPUTS, sizeof(musig2_nonce_t));
+    // Ruby: the secret nonces in internal RAM only (with PSRAM a calloc this size would prefer the external chip)
+    musig2_nonce_t* const nonces = JADE_CALLOC_DRAM(MUSIG2_MAX_INPUTS, sizeof(musig2_nonce_t));
 
     key_iter iter;
     SENSITIVE_PUSH(&iter, sizeof(iter));

@@ -1,0 +1,10 @@
+# Ruby firmware for the real M5Stack FIRE (configs/sdkconfig_ruby_m5fire.defaults): PSRAM on.
+#   docker build -f Dockerfile.m5fire -t ruby-fire-fw .
+#   docker create --name x ruby-fire-fw && docker cp x:/jade/build ./build-fire && docker rm x
+# Flash with esptool (see dist/*/README.txt). No secure boot, no flash encryption, no eFuse is written.
+FROM blockstream/jade_builder@sha256:cbf0aabee7513dc8cad8f1d69a5e00f5b73bcd0965a44254627c0de4bfc8c4f2
+WORKDIR /jade
+COPY . .
+RUN rm -f sdkconfig sdkconfig.defaults && cp configs/sdkconfig_ruby_m5fire.defaults sdkconfig.defaults \
+ && cd /opt/esp/idf && . ./export.sh && cd /jade && idf.py build \
+ && grep -E "BOARD_TYPE_M5_FIRE=|CONFIG_BT_ENABLED|CONFIG_HAS_CAMERA|CONFIG_HAS_BATTERY=|CONFIG_SPIRAM=|SPIRAM_ALLOW_BSS|SPIRAM_MALLOC_ALWAYSINTERNAL|SECURE_BOOT=|FLASH_ENCRYPTION_ENABLED=" sdkconfig || true

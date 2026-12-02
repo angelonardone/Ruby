@@ -8,6 +8,26 @@ The firmware version shown on the device and returned as `JADE_VERSION` by `get_
 Jade's tags (`1.0.41`, …) are ignored, so merging upstream Jade does not change Ruby's version. The protocol keeps
 Jade's names (`JADE_VERSION`, `JADE_STATE`, …) on purpose: clients depend on them.
 
+## [Unreleased]
+
+Only for boards **with PSRAM** (e.g. M5Stack FIRE); the M5 Basic (no PSRAM) build does not change.
+
+- **Big group payments no longer crash a PSRAM board**: while `sign_psbt` runs, libwally's allocations for that
+  task go to PSRAM first (`jade_wally_spiram_window`, `main/utils/wally_ext.c`). Before, the parsed PSBT filled the
+  internal RAM and Ruby crashed after receiving the payment (e.g. Delegated 3 of 5 at 91 coins). Now the limits are
+  256 coins per payment (`MAX_TX_INPUTS`) or the 401 KB message. Only public payment data goes there: every other
+  task and request keeps the default allocator, because libwally also allocates secrets (BIP39 passphrase salt,
+  generated words). Audited with a heap hook and a PSRAM dump: no key, nonce, word or passphrase in PSRAM.
+- **MuSig2 secret nonces in internal RAM only** (`main/musig2.c`, `JADE_CALLOC_DRAM`): on a PSRAM board they
+  landed in PSRAM (a calloc over 256 bytes prefers it).
+- **Firmware for the M5Stack FIRE** (`configs/sdkconfig_ruby_m5fire.defaults`, `Dockerfile.m5fire`): the M5 Basic
+  config with `BOARD_TYPE_M5_FIRE` and PSRAM on (`BOARD_TYPE` `M5FIRE` in `get_version_info`). Same screens, buttons
+  and battery as the M5 Basic, no Bluetooth (USB only). `SPIRAM_MALLOC_ALWAYSINTERNAL=256` /
+  `RESERVE_INTERNAL=65536` as the production Jade v2 and the PSRAM emulator where the limits were measured (the
+  ESP-IDF defaults 16384 / 32768 fill the internal RAM sooner); no static variable in PSRAM
+  (no `SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY`); NVS cache in internal RAM. Checked on a real FIRE (ESP32-D0WDQ6-V3,
+  16 MB flash, 8 MB PSRAM of which the ESP32 maps 4 MB): boots, 2.9 MB of PSRAM free.
+
 ## [ruby-1.0.1] - 2026-11-21
 
 ruby-1.0.0 plus:
