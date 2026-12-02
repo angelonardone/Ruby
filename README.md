@@ -1,8 +1,8 @@
 # Ruby
 
 <p align="center">
-  <img src="logo/ruby/ruby-m5stack.webp" width="400"
-       alt="Ruby running on an M5Stack Basic: the home screen says Ready and Initialized">
+  <img src="logo/ruby/ruby-m5stack-both.webp" width="600"
+       alt="Ruby on an M5Stack FIRE (red) and an M5Stack Basic (black), each showing Ruby's home screen">
 </p>
 
 **Ruby** is the hardware-key firmware of [DistributedCryptography](https://distributedcryptography.com), for generic ESP32 / ESP32-S3 boards.
