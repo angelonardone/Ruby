@@ -150,6 +150,7 @@ gui_activity_t* make_menu_activity(
     const char* title, btn_data_t* hdrbtns, const size_t num_hdrbtns, btn_data_t* menubtns, size_t num_menubtns);
 
 // Helper to create an activity to show a message on a single central label
+gui_activity_t* make_hsm_activity(void); // Ruby: HSM mode screen (ui/hsm.c)
 gui_activity_t* make_show_message_activity(const char* message[], size_t message_size, const char* title,
     btn_data_t* hdrbtns, size_t num_hdrbtns, btn_data_t* ftrbtns, size_t num_ftrbtns);
 

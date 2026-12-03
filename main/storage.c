@@ -518,8 +518,30 @@ bool storage_get_encrypted_blob(uint8_t* encrypted, const size_t encrypted_len, 
     return read_blob(DEFAULT_NAMESPACE, BLOB_FIELD, encrypted, encrypted_len, written);
 }
 
+// Ruby: the HSM generations of the wallet (hsm.h), one blob per branch, erased with the wallet
+static const char* hsm_generations_field(const uint32_t branch)
+{
+    return branch == 6000 ? "hsmgen6000" : branch == 7000 ? "hsmgen7000" : NULL;
+}
+
+bool storage_set_hsm_generations(const uint32_t branch, const uint8_t* data, const size_t len)
+{
+    const char* const field = hsm_generations_field(branch);
+    return field && data && len && store_blob(DEFAULT_NAMESPACE, field, data, len);
+}
+
+bool storage_get_hsm_generations(const uint32_t branch, uint8_t* data, const size_t len, size_t* written)
+{
+    const char* const field = hsm_generations_field(branch);
+    return field && data && written && read_blob(DEFAULT_NAMESPACE, field, data, len, written);
+}
+
 bool storage_erase_encrypted_blob(void)
 {
+    // Ruby: the HSM generations belong to the wallet
+    erase_key(DEFAULT_NAMESPACE, "hsmgen6000");
+    erase_key(DEFAULT_NAMESPACE, "hsmgen7000");
+
     // Try to erase the counter
     erase_key(DEFAULT_NAMESPACE, PIN_COUNTER_FIELD);
 

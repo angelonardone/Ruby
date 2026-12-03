@@ -1,4 +1,5 @@
 #ifndef AMALGAMATED_BUILD
+#include "../hsm.h"
 #include "../bcur.h"
 #include "../button_events.h"
 #include "../descriptor.h"
@@ -149,6 +150,14 @@ void sign_bip85_digests_process(void* process_ptr);
 void show_bip85_bip39_entropy_process(void* process_ptr);
 void get_bip85_bip39_entropy_process(void* process_ptr);
 void get_utility_keys_process(void* process_ptr); // Ruby
+// Ruby: the HSM on Ruby (hsm.h)
+void hsm_generations_process(void* process_ptr);
+void hsm_rotate_process(void* process_ptr);
+void hsm_finish_process(void* process_ptr);
+void hsm_set_generation_process(void* process_ptr);
+void hsm_get_pubkey_process(void* process_ptr);
+void hsm_enter_process(void* process_ptr);
+void hsm_request_process(void* process_ptr);
 void seed_split_process(void* process_ptr); // Ruby
 void restore_seed_process(void* process_ptr); // Ruby
 #ifdef CONFIG_DEBUG_MODE
@@ -475,8 +484,18 @@ static void dispatch_message(jade_process_t* process)
 
     JADE_LOGD("dashboard dispatching message method='%.*s'", method_len, method);
 
-    // Methods available before user is authorised
-    if (IS_METHOD("get_version_info")) {
+    // Ruby: in HSM mode Ruby is not a wallet: only the HSM requests (hsm.h)
+    if (hsm_mode_active()) {
+        if (IS_METHOD("get_version_info")) {
+            process_get_version_info_request(process);
+        } else if (IS_METHOD("hsm_request")) {
+            task_function = hsm_request_process;
+        } else {
+            jade_process_reject_message(process, CBOR_RPC_HW_LOCKED, "Ruby is in HSM mode");
+        }
+    } else
+        // Methods available before user is authorised
+        if (IS_METHOD("get_version_info")) {
         JADE_LOGD("Received request for version");
         process_get_version_info_request(process);
     } else if (IS_METHOD("add_entropy")) {
@@ -616,6 +635,18 @@ static void dispatch_message(jade_process_t* process)
         } else if (IS_METHOD("get_utility_keys")) {
             // Ruby: DistributedCryptography wallet utility keys
             task_function = get_utility_keys_process;
+        } else if (IS_METHOD("hsm_generations")) {
+            task_function = hsm_generations_process;
+        } else if (IS_METHOD("hsm_rotate")) {
+            task_function = hsm_rotate_process;
+        } else if (IS_METHOD("hsm_finish")) {
+            task_function = hsm_finish_process;
+        } else if (IS_METHOD("hsm_set_generation")) {
+            task_function = hsm_set_generation_process;
+        } else if (IS_METHOD("hsm_get_pubkey")) {
+            task_function = hsm_get_pubkey_process;
+        } else if (IS_METHOD("hsm_enter")) {
+            task_function = hsm_enter_process;
         } else if (IS_METHOD("seed_split")) {
             // Ruby: Wallet Backup / Time Encrypted Vault - codex32 split of the seed (see seed_split.h)
             task_function = seed_split_process;
@@ -625,7 +656,7 @@ static void dispatch_message(jade_process_t* process)
             task_function = show_bip85_bip39_entropy_process;
         } else if (IS_METHOD("ota_data") || IS_METHOD("ota_complete") || IS_METHOD("tx_input")
             || IS_METHOD("get_extended_data") || IS_METHOD("get_signature") || IS_METHOD("pin")
-            || IS_METHOD("restore_seed_data")) {
+            || IS_METHOD("restore_seed_data") || IS_METHOD("hsm_enter_data") || IS_METHOD("hsm_request")) {
             // Method we only expect as part of a multi-message protocol
             jade_process_reject_message(process, CBOR_RPC_PROTOCOL_ERROR, "Unexpected method");
         } else {
@@ -2737,8 +2768,10 @@ static void do_dashboard(jade_process_t* process, const keychain_t* const initia
     const uint8_t initial_userdata = keychain_get_userdata();
     const jade_msg_source_t initial_connection_selection = initialisation_source;
     const bool initial_show_connect_screen = show_connect_screen;
+    const uint32_t initial_hsm_version = hsm_mode_version();
 
-    while (keychain_get() == initial_keychain && keychain_has_pin() == initial_has_pin
+    while (hsm_mode_version() == initial_hsm_version && keychain_get() == initial_keychain
+        && keychain_has_pin() == initial_has_pin
         && keychain_get_userdata() == initial_userdata && initial_show_connect_screen == show_connect_screen
         && initialisation_source == initial_connection_selection) {
         // If the last loop did something, ensure the current dashboard screen
@@ -2765,7 +2798,16 @@ static void do_dashboard(jade_process_t* process, const keychain_t* const initia
         int32_t ev_id;
         if (!acted) {
             if (sync_wait_event(event_data, &ev_base, &ev_id, NULL, 100 / portTICK_PERIOD_MS) == ESP_OK) {
-                if (show_connect_screen && ev_base == GUI_BUTTON_EVENT) {
+                if (hsm_mode_active()) {
+                    // Ruby: the HSM screen - only "Exit HSM" (wipes the keys and restarts)
+                    if (ev_base == GUI_BUTTON_EVENT && ev_id == BTN_HSM_EXIT) {
+                        const char* question[] = { "Stop the HSM on Ruby?", "Ruby restarts and is", "a wallet again" };
+                        if (await_yesno_activity("Exit HSM", question, 3, false, NULL)) {
+                            hsm_mode_exit_and_restart();
+                        }
+                        acted = true;
+                    }
+                } else if (show_connect_screen && ev_base == GUI_BUTTON_EVENT) {
                     // Normal button press from some other home-like screen
                     // (eg. connect/connect-to screens etc)
                     main_thread_action = MAIN_THREAD_ACTIVITY_UI_MENU;
@@ -2810,6 +2852,9 @@ static void do_dashboard(jade_process_t* process, const keychain_t* const initia
             // Set activity flag back to idle
             main_thread_action = MAIN_THREAD_ACTIVITY_NONE;
         }
+
+        // Ruby: in HSM mode a lost USB power ends the HSM (wipe + power off, docs/ruby-hsm-mode.md 7.3)
+        hsm_mode_check_power();
 
         // Ensure to clear any decrypted keychain if in-use ble- or usb- connection lost.
         // Allow serial to be plugged even if we're not unlocked over serial for eg. charging.
@@ -2900,7 +2945,12 @@ void dashboard_process(void* process_ptr)
         const bool has_pin = keychain_has_pin();
         const keychain_t* initial_keychain = keychain_get();
 
-        if (awaiting_attestation_data()) {
+        if (hsm_mode_active()) {
+            // Ruby: HSM mode - the HSM screen, drawn again after each operation
+            act_dashboard = make_hsm_activity();
+            gui_activity_register_event(
+                act_dashboard, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, sync_wait_event_handler, event_data);
+        } else if (awaiting_attestation_data()) {
             // Blank screen while awaiting attestation data upload
             act_dashboard = gui_make_activity();
         } else if (show_connect_screen) {
