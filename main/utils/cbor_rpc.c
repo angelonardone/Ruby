@@ -2,6 +2,7 @@
 #include "cbor_rpc.h"
 #include "jade_assert.h"
 #include "utils/malloc_ext.h"
+#include "utils/util.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -566,6 +567,10 @@ bool rpc_get_bip32_path_from_value(CborValue* value, uint32_t* path_ptr, const s
 
     cberr = cbor_value_leave_container(value, &arrayItem);
     if (cberr != CborNoError) {
+        return false;
+    }
+    // Ruby: no host request may use a path of the HSM branch (only the hsm_* calls derive under it)
+    if (ruby_is_hsm_reserved_path(path_ptr, num_array_items)) {
         return false;
     }
     *written = num_array_items;
