@@ -1,4 +1,5 @@
 #ifndef AMALGAMATED_BUILD
+#include "hsm.h"
 #include "attestation/attestation.h"
 #include "jade_assert.h"
 #include "jade_wally_verify.h"
@@ -115,7 +116,10 @@ void build_version_info_reply(const void* ctx, CborEncoder* container)
 
     const bool has_pin = keychain_has_pin();
     const bool has_keys = keychain_get() != NULL;
-    if (has_keys) {
+    if (hsm_mode_active()) {
+        // Ruby: HSM mode - no wallet in memory, only the HSM (hsm.h)
+        add_string_to_map(&map_encoder, "JADE_STATE", "HSM");
+    } else if (has_keys) {
         if (keychain_get_userdata() == *source) {
             add_string_to_map(&map_encoder, "JADE_STATE", "READY");
         } else if (keychain_get_userdata() != SOURCE_NONE) {

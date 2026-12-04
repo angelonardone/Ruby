@@ -108,6 +108,8 @@ typedef enum {
     BTN_SESSION_SLEEP,
     BTN_SESSION_EXIT,
 
+    BTN_HSM_EXIT, // Ruby: the HSM on Ruby (hsm.h)
+
     BTN_CONNECT_TO_BACK,
 
     BTN_CONNECT_VIA_USB,

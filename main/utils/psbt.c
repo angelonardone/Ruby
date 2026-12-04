@@ -389,6 +389,24 @@ bool key_iter_next(key_iter* iter)
 
         ret = get_key(keypaths, iter->key_index, &keychain_get()->xpriv, &iter->hdkey, &found_index);
         JADE_WALLY_VERIFY(ret);
+        // Ruby: a keypath of ours under the HSM branch (m/86'/c'/0'/7000'/...) is never used: skip it, as if it
+        // were not our key, and look further (docs/ruby-hsm-mode.md section 3.1)
+        while (found_index) {
+            size_t found_path_len = 0;
+            uint32_t found_path[32];
+            ret = wally_map_keypath_get_item_path(
+                keypaths, found_index - 1, found_path, sizeof(found_path) / sizeof(found_path[0]), &found_path_len);
+            if (ret != WALLY_OK || !ruby_is_hsm_reserved_path(found_path, found_path_len)) {
+                break;
+            }
+            wally_bzero(&iter->hdkey, sizeof(iter->hdkey));
+            if (found_index >= keypaths->num_items) {
+                found_index = 0;
+                break;
+            }
+            ret = get_key(keypaths, found_index, &keychain_get()->xpriv, &iter->hdkey, &found_index);
+            JADE_WALLY_VERIFY(ret);
+        }
         if (found_index == 0 && key_iter_get_num_keys(iter) == 3) {
             // Didn't match any of the 3 keys present: check Green 2of3 parent recovery key
             size_t path_len = 0;

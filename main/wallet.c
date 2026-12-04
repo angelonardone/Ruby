@@ -386,6 +386,8 @@ static void wallet_get_privkey(const uint32_t* path, const size_t path_len, uint
     JADE_ASSERT(output_len == EC_PRIVATE_KEY_LEN);
 
     JADE_LOGD("path_len %d", path_len);
+    // Ruby: every caller parsed the path with rpc_get_bip32_path, which refuses the HSM branch
+    JADE_ASSERT(!ruby_is_hsm_reserved_path(path, path_len));
 
     struct ext_key derived;
     SENSITIVE_PUSH(&derived, sizeof(derived));
@@ -1263,6 +1265,10 @@ bool wallet_get_hdkey(const uint32_t* path, const size_t path_len, const uint32_
     JADE_ASSERT(path_len == 0 || path);
 
     if (!output) {
+        return false;
+    }
+    if (ruby_is_hsm_reserved_path(path, path_len)) {
+        JADE_LOGE("Refused a path of the HSM branch");
         return false;
     }
 

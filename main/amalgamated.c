@@ -31,6 +31,7 @@ void __wrap_abort(void);
 #endif
 #include "./descriptor.c"
 #include "./group.c"
+#include "./hsm.c"
 #include "./musig2.c"
 #include "./codex32.c"
 #include "./display.c"
@@ -87,6 +88,7 @@ void __wrap_abort(void);
 #include "./process/get_utility_keys.c"
 #include "./process/seed_split.c"
 #include "./process/restore_seed.c"
+#include "./process/hsm.c"
 #include "./process/get_registered_descriptor.c"
 #include "./process/get_registered_descriptors.c"
 #include "./process/get_registered_groups.c"
@@ -141,6 +143,7 @@ void __wrap_abort(void);
 #include "./ui/descriptor.c"
 #include "./ui/group.c"
 #include "./ui/seed_split.c"
+#include "./ui/hsm.c"
 #include "./ui/dialogs.c"
 #include "./ui/digit_entry.c"
 #include "./ui/keyboard.c"
