@@ -1548,6 +1548,10 @@ void sign_psbt_process(void* process_ptr)
     CHECK_NETWORK_CONSISTENT(process);
 
     struct wally_psbt* psbt = NULL;
+#ifdef CONFIG_SPIRAM
+    // The PSBT (and the signatures added to it) in PSRAM: see jade_wally_spiram_window()
+    jade_wally_spiram_window(true);
+#endif
 
     {
         // psbt must be sent as bytes
@@ -1629,6 +1633,9 @@ void sign_psbt_process(void* process_ptr)
     JADE_LOGI("Success");
 
 cleanup:
+#ifdef CONFIG_SPIRAM
+    jade_wally_spiram_window(false);
+#endif
     return;
 }
 #endif // AMALGAMATED_BUILD
