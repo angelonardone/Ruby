@@ -8,7 +8,33 @@ The firmware version shown on the device and returned as `JADE_VERSION` by `get_
 Jade's tags (`1.0.41`, …) are ignored, so merging upstream Jade does not change Ruby's version. The protocol keeps
 Jade's names (`JADE_VERSION`, `JADE_STATE`, …) on purpose: clients depend on them.
 
-## [Unreleased]
+## [ruby-1.0.2] - 2026-12-03
+
+ruby-1.0.1 plus:
+
+### The HSM on Ruby
+
+The HSM of a DistributedCryptography wallet can live on Ruby: its keys never leave Ruby, and Ruby checks every
+request itself (DistributedCryptography docs `ruby-hsm-mode.md`, `hsm-key-rotation.md`).
+
+- **The branch `m/86'/<coin>'/0'/7000'` is reserved** for the HSM on Ruby (`ruby_is_hsm_reserved_path`,
+  `main/utils/util.h`): a path under it is refused wherever a path comes from the host (RPC parameters, so
+  `get_xpub`, `sign_message`, ...) and by `wallet_get_hdkey`; a PSBT key path under it is not treated as Ruby's key.
+  Only the `hsm_*` calls derive under it. `6000'` stays the HSM in the memory of the wallet's computer.
+- **Key generations** `<branch>'/<generation>'/<index>'` for the branches 6000' and 7000': the current one and up
+  to 16 decrypt-only ones, kept in flash with the wallet and erased with it. New RPCs `hsm_generations` (no screen),
+  `hsm_rotate`, `hsm_finish` and `hsm_set_generation` (each confirmed on Ruby), `hsm_get_pubkey` (7000' public key).
+- **HSM mode** (`hsm_enter`, after the PIN and a confirmation on Ruby that shows the wallet and the generation; the
+  API key arrives encrypted to an ephemeral key of Ruby): Ruby keeps only the 7000' keys of the loaded generations
+  and the API key in RAM, clears its wallet (words, master key), and answers only `hsm_request`. Each request is
+  checked on Ruby: HMAC-SHA256 of the API key over `DC-HSM-HMAC-SHA256`, operation, timestamp (+-300 s), nonce
+  (a nonce is never accepted twice) and the SHA-256 of every parameter. Operations: `getPubKey`,
+  `getPubKeyOfGeneration`, `encrypt`, `encryptToPubKey`, `decrypt` (returns the ECDH points; the computer finishes
+  BIE1), `reencrypt`, `sign`, `SignSchnorr` (BIP341 tweak + BIP340); payload up to 12 KB. The screen shows "HSM
+  mode", the number of operations and the last one. HSM mode ends with **Exit HSM**, a restart, or the loss of USB
+  power; `get_version_info` reports `JADE_STATE` `HSM` meanwhile.
+
+### Payments and fuzzing
 
 - **A payment Ruby can not sign is refused before the review screens**: the signature hash of every input Ruby
   signs with a single signature is computed before the outputs and the fee are shown, so an input whose coin script
