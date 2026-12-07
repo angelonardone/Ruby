@@ -99,7 +99,8 @@ bool bcur_parse_bip39(
     }
     size_t num_words = 0;
     cberr = cbor_value_get_array_length(&mapItem, &num_words);
-    if (cberr != CborNoError || (num_words != 12 && num_words != 24) || !cbor_value_is_container(&mapItem)) {
+    if (cberr != CborNoError || (num_words < 12 || num_words > MNEMONIC_MAXWORDS || num_words % 3 != 0)
+        || !cbor_value_is_container(&mapItem)) {
         return false;
     }
     CborValue arrayItem;

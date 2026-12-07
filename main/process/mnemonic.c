@@ -37,6 +37,7 @@ gui_activity_t* make_mnemonic_setup_type_activity(void);
 gui_activity_t* make_mnemonic_setup_method_activity(bool advanced);
 gui_activity_t* make_new_mnemonic_activity(void);
 gui_activity_t* make_restore_mnemonic_activity(bool temporary_restore);
+gui_activity_t* make_restore_mnemonic_other_activity(void);
 gui_activity_t* make_restore_mnemonic_method_activity(size_t nwords);
 
 void make_show_mnemonic_activities(gui_activity_t** first_activity_ptr, gui_activity_t** last_activity_ptr,
@@ -57,12 +58,50 @@ gui_activity_t* make_export_qr_fragment_activity(
 gui_activity_t* make_bip85_mnemonic_words_activity(void);
 
 // Checks if the given number of mnemonic words is supported by this implementation
+// The lengths of a NEW recovery phrase (new wallet, BIP85 child phrase)
 static inline bool is_valid_mnemonic_length(const size_t nwords) { return nwords == 12 || nwords == 24; }
+
+// Ruby: the lengths a wallet can be RESTORED from - every BIP39 length up to 24 words,
+// so the recovery phrase of another wallet / hardware key (eg. 18 words) can be moved to Ruby.
+static inline bool is_valid_restore_mnemonic_length(const size_t nwords)
+{
+    return nwords == 12 || nwords == 15 || nwords == 18 || nwords == 21 || nwords == 24;
+}
+
+// The number of words of a mnemonic string (words separated by one space, as all the mnemonics made here)
+static size_t mnemonic_word_count(const char* mnemonic)
+{
+    JADE_ASSERT(mnemonic);
+    size_t nwords = mnemonic[0] ? 1 : 0;
+    for (const char* p = mnemonic; *p; ++p) {
+        if (*p == ' ') {
+            ++nwords;
+        }
+    }
+    return nwords;
+}
+
+// Ruby: a valid BIP39 mnemonic of a length Ruby can hold.
+// NOTE: bip39_mnemonic_validate() alone also accepts 27 .. 48 words, more entropy than fits in
+// keychain_cache_mnemonic_entropy() (a restart of the device, before this check, for such a
+// phrase scanned from a QR or sent with debug_set_mnemonic).
+static bool is_restorable_mnemonic(const char* mnemonic)
+{
+    JADE_ASSERT(mnemonic);
+    return is_valid_restore_mnemonic_length(mnemonic_word_count(mnemonic))
+        && bip39_mnemonic_validate(NULL, mnemonic) == WALLY_OK;
+}
 
 // Returns the size of a buffer needed for storing the given number of mnemonic words
 static inline size_t mnemonic_buffer_size(const size_t nwords) { return (MNEMONIC_MAX_WORD_LEN + 1) * nwords; }
 
 #ifdef CONFIG_HAS_CAMERA
+// The mnemonic has 12 or 24 words - the only lengths of a SeedQR / CompactSeedQR.
+static bool mnemonic_has_seedqr_length(const char* mnemonic)
+{
+    return is_valid_mnemonic_length(mnemonic_word_count(mnemonic));
+}
+
 // Export a mnemonic by asking the user to transcribe it to hard copy, then
 // scanning that hard copy back in and verifying the data matches.
 // NOTE: the SeedSigner 'CompactSeedQR' format is used (raw entropy).
@@ -567,7 +606,8 @@ static size_t valid_words(const char* word, const size_t word_len, const size_t*
 static size_t valid_final_words(const char** mnemonic_words, const size_t num_mnemonic_words,
     size_t* possible_word_list, const size_t possible_word_list_len)
 {
-    JADE_ASSERT(mnemonic_words && num_mnemonic_words < SIZE_MAX && is_valid_mnemonic_length(num_mnemonic_words + 1));
+    JADE_ASSERT(mnemonic_words && num_mnemonic_words < SIZE_MAX
+        && is_valid_restore_mnemonic_length(num_mnemonic_words + 1));
     JADE_ASSERT(possible_word_list && possible_word_list_len);
 
     // Copy the mnemonic-thus-far into a work area
@@ -627,10 +667,13 @@ static final_word_action_t select_final_word_action(void)
 static size_t calculate_valid_final_words(
     const char* wordlist_words[], const size_t word_index, const size_t nwords, size_t* final_words)
 {
-    JADE_ASSERT(wordlist_words && is_valid_mnemonic_length(nwords) && word_index == nwords - 1 && final_words);
+    JADE_ASSERT(
+        wordlist_words && is_valid_restore_mnemonic_length(nwords) && word_index == nwords - 1 && final_words);
 
     const size_t num_words = valid_final_words(wordlist_words, word_index, final_words, MAX_NUM_FINAL_WORDS);
-    JADE_ASSERT(num_words == (nwords == 12 ? 128 : 8)); // expected due to checksum bits
+    // Expected due to checksum bits: the last word holds 11 bits, nwords/3 of them are the checksum.
+    // ie. 128 valid final words for 12 words, 64 for 15, 32 for 18, 16 for 21 and 8 for 24.
+    JADE_ASSERT(num_words == ((size_t)1 << (11 - nwords / 3)));
     return num_words;
 }
 
@@ -897,9 +940,9 @@ static size_t get_wordlist_words(
     JADE_ASSERT(nwords <= MNEMONIC_MAXWORDS);
     JADE_ASSERT(output && output_len >= mnemonic_buffer_size(nwords)); // words plus trailing space
 
-    // Only 12 and 24 word mnemonics are supported
+    // Ruby: 12, 15, 18, 21 and 24 word mnemonics are supported
     const bool is_mnemonic = (purpose == MNEMONIC_SIMPLE) || (purpose == MNEMONIC_ADVANCED);
-    JADE_ASSERT(is_valid_mnemonic_length(nwords) || !is_mnemonic);
+    JADE_ASSERT(is_valid_restore_mnemonic_length(nwords) || !is_mnemonic);
 
     const bool show_enter_btn = !is_mnemonic; // Don't show 'done' button when entering mnemonic words
     const char* select_word_title = purpose == WORDLIST_PASSPHRASE ? "Enter Passphrase" : "Recover Wallet";
@@ -1015,7 +1058,7 @@ static void clear_word_number_restore_ui(
 static size_t get_word_number_words(
     const size_t nwords, const bool advanced_mode, char* output, const size_t output_len)
 {
-    JADE_ASSERT(is_valid_mnemonic_length(nwords));
+    JADE_ASSERT(is_valid_restore_mnemonic_length(nwords));
     JADE_ASSERT(output && output_len >= mnemonic_buffer_size(nwords));
 
     digit_entry_t digit_entry = { .entry_type = DIGIT_ENTRY_WORD_NUMBER,
@@ -1125,8 +1168,8 @@ typedef enum { RECOVERY_WORDS, RECOVERY_WORD_NUMBERS } recovery_method_t;
 static bool mnemonic_recover(const size_t nwords, const bool advanced_mode, const recovery_method_t recovery_method,
     char* mnemonic, const size_t mnemonic_len)
 {
-    // Support 12-word and 24-word mnemonics only
-    JADE_ASSERT(is_valid_mnemonic_length(nwords));
+    // Ruby: every BIP39 length up to 24 words can be restored
+    JADE_ASSERT(is_valid_restore_mnemonic_length(nwords));
     JADE_ASSERT(recovery_method == RECOVERY_WORDS || recovery_method == RECOVERY_WORD_NUMBERS);
     JADE_ASSERT(mnemonic && mnemonic_len == MNEMONIC_BUFLEN);
 
@@ -1143,7 +1186,7 @@ static bool mnemonic_recover(const size_t nwords, const bool advanced_mode, cons
         return false;
     }
 
-    if (words_entered != nwords || bip39_mnemonic_validate(NULL, mnemonic) != WALLY_OK) {
+    if (words_entered != nwords || !is_restorable_mnemonic(mnemonic)) {
         // Invalid mnemonic entered
         if (recovery_method == RECOVERY_WORD_NUMBERS) {
             JADE_LOGW("Invalid mnemonic entered using word numbers");
@@ -1361,8 +1404,7 @@ bool import_and_validate_mnemonic(qr_data_t* qr_data)
     size_t written = 0;
     bool ret;
     if (import_mnemonic(qr_data->data, qr_data->len, mnemonic, sizeof(mnemonic), &written) && written
-        && written <= sizeof(mnemonic) && mnemonic[written - 1] == '\0'
-        && bip39_mnemonic_validate(NULL, mnemonic) == WALLY_OK) {
+        && written <= sizeof(mnemonic) && mnemonic[written - 1] == '\0' && is_restorable_mnemonic(mnemonic)) {
 
         memcpy(qr_data->data, mnemonic, written);
         qr_data->len = written - 1; // Do not include nul-terminator
@@ -1524,6 +1566,7 @@ void initialise_with_mnemonic(const bool temporary_restore, const bool force_qr_
     // NOTE: temporary wallets default to 'advanced mode'
     bool advanced_mode = temporary_restore;
     bool qr_scanned = force_qr_scan;
+    size_t other_nwords = 0; // Ruby: the length picked in the 'Other Lengths' menu (15, 18 or 21)
     gui_activity_t* act = NULL;
     if (force_qr_scan) {
         // Jump directly to scan-qr
@@ -1637,6 +1680,35 @@ void initialise_with_mnemonic(const bool temporary_restore, const bool force_qr_
                 got_mnemonic = mnemonic_recover(24, advanced_mode, RECOVERY_WORD_NUMBERS, mnemonic, sizeof(mnemonic));
                 break;
 
+            // Ruby: restore from 15, 18 or 21 words
+            case BTN_RESTORE_MNEMONIC_OTHER:
+                act = make_restore_mnemonic_other_activity();
+                continue;
+
+            case BTN_RESTORE_MNEMONIC_15:
+            case BTN_RESTORE_MNEMONIC_18:
+            case BTN_RESTORE_MNEMONIC_21:
+                other_nwords = ev_id == BTN_RESTORE_MNEMONIC_15 ? 15 : ev_id == BTN_RESTORE_MNEMONIC_18 ? 18 : 21;
+                if (advanced_mode) {
+                    act = make_restore_mnemonic_method_activity(other_nwords);
+                    continue;
+                }
+                got_mnemonic
+                    = mnemonic_recover(other_nwords, advanced_mode, RECOVERY_WORDS, mnemonic, sizeof(mnemonic));
+                break;
+
+            case BTN_RESTORE_MNEMONIC_WORDS_OTHER:
+            case BTN_RESTORE_MNEMONIC_WORD_NUMBERS_OTHER:
+                if (!is_valid_restore_mnemonic_length(other_nwords)) {
+                    // Not expected: these buttons are only shown after a length was picked
+                    act = make_restore_mnemonic_activity(temporary_restore);
+                    continue;
+                }
+                got_mnemonic = mnemonic_recover(other_nwords, advanced_mode,
+                    ev_id == BTN_RESTORE_MNEMONIC_WORDS_OTHER ? RECOVERY_WORDS : RECOVERY_WORD_NUMBERS, mnemonic,
+                    sizeof(mnemonic));
+                break;
+
             case BTN_RESTORE_MNEMONIC_QR:
                 got_mnemonic = mnemonic_qr(mnemonic, sizeof(mnemonic));
                 qr_scanned = got_mnemonic;
@@ -1652,7 +1724,7 @@ void initialise_with_mnemonic(const bool temporary_restore, const bool force_qr_
     // a. newly created mnemonics should always be valid
     // b. manual restore methods include explicit validation
     // c. qr-scanner includes a validation check before returning the scanned mnemonic
-    if (bip39_mnemonic_validate(NULL, mnemonic) != WALLY_OK) {
+    if (!is_restorable_mnemonic(mnemonic)) {
         JADE_LOGE("Invalid mnemonic unexpected");
         await_error("Invalid recovery phrase");
         goto cleanup;
@@ -1667,7 +1739,8 @@ void initialise_with_mnemonic(const bool temporary_restore, const bool force_qr_
         *offer_qr_temporary = qr_scanned && !temporary_restore;
 
         // If the user did not scan a QR, offer the chance to export (ie. draw) one now
-        if (!qr_scanned) {
+        // Ruby: a CompactSeedQR exists only for 12 and 24 words, so no offer for 15, 18 or 21 words
+        if (!qr_scanned && mnemonic_has_seedqr_length(mnemonic)) {
             const char* question[] = { "Export recovery phrase", "as a CompactSeedQR?" };
             bool export_qr = await_yesno_activity(NULL, question, 2, true, "distributedcryptography.com/ruby/seedqr");
 

@@ -8,6 +8,40 @@ The firmware version shown on the device and returned as `JADE_VERSION` by `get_
 Jade's tags (`1.0.41`, …) are ignored, so merging upstream Jade does not change Ruby's version. The protocol keeps
 Jade's names (`JADE_VERSION`, `JADE_STATE`, …) on purpose: clients depend on them.
 
+## [ruby-1.0.3] - 2026-12-07
+
+ruby-1.0.2 plus:
+
+### Restore a wallet from 15, 18 or 21 words
+
+A wallet can be restored on Ruby from **every BIP39 length up to 24 words: 12, 15, 18, 21 or 24** (Jade and Ruby
+up to 1.0.2: 12 or 24 only), so the recovery phrase of another wallet or hardware key (a Trezor set up with 18
+words, a 15-word phrase, ...) can be moved to Ruby. **New wallets are unchanged**: 12 words, or 12 / 24 in
+Advanced Setup; the BIP85 child phrases stay 12 / 24 too.
+
+- **Screens**: Restore Wallet now lists `12 Words`, `24 Words`, `Other Lengths` (and `Scan QR` on a board with a
+  camera); `Other Lengths` opens a second menu with `15 Words`, `18 Words`, `21 Words` (a menu holds 4 items).
+  12 and 24 words are restored with the same button presses as before. In Advanced Setup the entry method
+  (Word / Index Number) and "calculate the final word" work for every length (64 valid final words for 15 words,
+  32 for 18, 16 for 21).
+- **Storage** (`main/keychain.c`): the mnemonic entropy kept for a wallet with a BIP39 passphrase can be 16, 20, 24,
+  28 or 32 bytes. Before, an entropy that was not 16 or 32 bytes hit a `JADE_ASSERT` (a restart of the device) in
+  `keychain_cache_mnemonic_entropy`: a 15 / 18 / 21-word phrase scanned as plain words in a QR, or sent with
+  `debug_set_mnemonic`, passed the BIP39 check and then reached it. The stored blob is still told apart by its
+  length (entropy 16..32, seed 64, old xpriv blob 206).
+- **Longer phrases are refused**: BIP39 also defines 27 to 48 words. Such a phrase passed the BIP39 check and then
+  restarted the device the same way (as in Jade); now a phrase that is not 12, 15, 18, 21 or 24 words is refused
+  as "Invalid recovery phrase" (`is_restorable_mnemonic`, `main/process/mnemonic.c`).
+- **QR** (boards with a camera): plain words and BC-UR `crypto-bip39` of 15 / 18 / 21 words are accepted; SeedQR and
+  CompactSeedQR stay 12 / 24 words (their formats define nothing else), so the "export as CompactSeedQR" offer is
+  skipped for a 15 / 18 / 21-word wallet.
+- **Tests**: the self check's passphrase storage test also runs with 15, 18 and 21 words;
+  `tests/ruby_restore_lengths.py` loads a phrase of each length (with and without a passphrase) into a debug Ruby
+  and compares the fingerprint and the Taproot account key with the ones computed on the PC.
+
+The restored wallet is the BIP39 wallet of those words: Ruby and the DistributedCryptography wallet use the Taproot
+account `m/86'/<coin>'/0'`, so coins the other wallet received on other accounts (eg. `m/84'`) are not shown there.
+
 ## [ruby-1.0.2] - 2026-12-03
 
 ruby-1.0.1 plus:

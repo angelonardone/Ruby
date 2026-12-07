@@ -12,6 +12,8 @@
 
 // NOTE: Jade only supports the bip39 English wordlist,
 // with a 12 or 24 word mnemonic phrase.
+// Ruby: a wallet can also be RESTORED from 15, 18 or 21 words (every BIP39 length up to 24 words),
+// so a wallet of another hardware key can be moved to Ruby. New wallets are still 12 or 24 words.
 #define MNEMONIC_MAXWORDS 24
 
 // The longest valid words in the English wordlist are 8 characters.

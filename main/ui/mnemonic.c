@@ -69,15 +69,17 @@ gui_activity_t* make_restore_mnemonic_activity(const bool temporary_restore)
                                  .ev_id = temporary_restore ? BTN_MNEMONIC_EXIT : BTN_MNEMONIC_METHOD },
         { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
 
+    // Ruby: 'Other Lengths' leads to a second menu with 15, 18 and 21 words (a menu holds 4 items at most)
     btn_data_t menubtns[] = { { .txt = "12 Words", .font = GUI_DEFAULT_FONT, .ev_id = BTN_RESTORE_MNEMONIC_12 },
         { .txt = "24 Words", .font = GUI_DEFAULT_FONT, .ev_id = BTN_RESTORE_MNEMONIC_24 },
+        { .txt = "Other Lengths", .font = GUI_DEFAULT_FONT, .ev_id = BTN_RESTORE_MNEMONIC_OTHER },
         { .txt = "Scan QR", .font = GUI_DEFAULT_FONT, .ev_id = BTN_RESTORE_MNEMONIC_QR } };
 
 #ifdef CONFIG_HAS_CAMERA
-    const size_t nbtns = 3;
-    const size_t selected = temporary_restore ? 2 : 0;
+    const size_t nbtns = 4;
+    const size_t selected = temporary_restore ? 3 : 0;
 #else
-    const size_t nbtns = 2;
+    const size_t nbtns = 3;
     const size_t selected = 0;
 #endif
 
@@ -89,15 +91,38 @@ gui_activity_t* make_restore_mnemonic_activity(const bool temporary_restore)
     return act;
 }
 
+// Ruby: the second menu of 'Restore Wallet' - the BIP39 lengths that are not 12 or 24 words
+gui_activity_t* make_restore_mnemonic_other_activity(void)
+{
+    btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_RESTORE_MNEMONIC },
+        { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
+
+    btn_data_t menubtns[] = { { .txt = "15 Words", .font = GUI_DEFAULT_FONT, .ev_id = BTN_RESTORE_MNEMONIC_15 },
+        { .txt = "18 Words", .font = GUI_DEFAULT_FONT, .ev_id = BTN_RESTORE_MNEMONIC_18 },
+        { .txt = "21 Words", .font = GUI_DEFAULT_FONT, .ev_id = BTN_RESTORE_MNEMONIC_21 } };
+
+    gui_activity_t* const act = make_menu_activity("Restore Wallet", hdrbtns, 2, menubtns, 3);
+
+    // Set the initially selected item to the '15 words' button
+    gui_set_activity_initial_selection(menubtns[0].btn);
+
+    return act;
+}
+
 gui_activity_t* make_restore_mnemonic_method_activity(const size_t nwords)
 {
-    JADE_ASSERT(nwords == 12 || nwords == 24);
+    // Ruby: 15, 18 and 21 words too - those share the '_OTHER' events (the caller keeps the length)
+    JADE_ASSERT(nwords == 12 || nwords == 15 || nwords == 18 || nwords == 21 || nwords == 24);
 
     btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_RESTORE_MNEMONIC },
         { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
 
-    const int word_ev_id = nwords == 12 ? BTN_RESTORE_MNEMONIC_WORDS_12 : BTN_RESTORE_MNEMONIC_WORDS_24;
-    const int idx_ev_id = nwords == 12 ? BTN_RESTORE_MNEMONIC_WORD_NUMBERS_12 : BTN_RESTORE_MNEMONIC_WORD_NUMBERS_24;
+    const int word_ev_id = nwords == 12 ? BTN_RESTORE_MNEMONIC_WORDS_12
+        : nwords == 24                  ? BTN_RESTORE_MNEMONIC_WORDS_24
+                                        : BTN_RESTORE_MNEMONIC_WORDS_OTHER;
+    const int idx_ev_id = nwords == 12 ? BTN_RESTORE_MNEMONIC_WORD_NUMBERS_12
+        : nwords == 24                 ? BTN_RESTORE_MNEMONIC_WORD_NUMBERS_24
+                                       : BTN_RESTORE_MNEMONIC_WORD_NUMBERS_OTHER;
 
     btn_data_t menubtns[] = { // word
         { .txt = "Word", .font = GUI_DEFAULT_FONT, .ev_id = word_ev_id },

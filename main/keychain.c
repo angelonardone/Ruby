@@ -20,7 +20,8 @@
 #define SERIALIZED_KEY_LEN (BIP32_SERIALIZED_LEN + HMAC_SHA512_LEN + HMAC_SHA512_LEN)
 
 // Ruby: what the encrypted blob holds, told apart by its decrypted length:
-//   16 / 32 bytes  BIP39 mnemonic entropy (wallet with a passphrase: the seed is derived at each unlock)
+//   16 / 20 / 24 / 28 / 32 bytes  BIP39 mnemonic entropy of 12 / 15 / 18 / 21 / 24 words
+//                  (wallet with a passphrase: the seed is derived at each unlock)
 //   64 bytes       the BIP32 seed (BIP39 seed or a restored seed); xpriv & co are derived from it at unlock
 //   206 bytes      xpriv + ga-path + master-blinding-key (upstream Jade; Ruby before 2026-11-20): NO seed after unlock
 // The seed is needed by Wallet Backup / TEV (codex32 split of the seed), identity and OTP.
@@ -40,6 +41,16 @@ static bool keychain_temporary = false;
 // while the passphrase is entered and the wallet master key derived.
 static uint8_t mnemonic_entropy[BIP39_ENTROPY_LEN_256]; // Maximum supported entropy is 24 words
 static size_t mnemonic_entropy_len = 0;
+
+// Ruby: the entropy of every BIP39 length up to 24 words - 12, 15, 18, 21 or 24 words.
+// (Jade: 12 or 24 only.)  A restored wallet can have any of them; a new wallet has 12 or 24.
+// NOTE: none of these lengths is SEED_BLOB_LEN or SERIALIZED_KEY_LEN, so the stored blob is still
+// told apart by its length.
+static inline bool is_mnemonic_entropy_len(const size_t len)
+{
+    return len == BIP39_ENTROPY_LEN_128 || len == BIP39_ENTROPY_LEN_160 || len == BIP39_ENTROPY_LEN_192
+        || len == BIP39_ENTROPY_LEN_224 || len == BIP39_ENTROPY_LEN_256;
+}
 
 // Cached key flags
 static uint8_t key_flags = 0;
@@ -194,8 +205,8 @@ void keychain_cache_mnemonic_entropy(const char* mnemonic)
     JADE_WALLY_VERIFY(
         bip39_mnemonic_to_bytes(NULL, mnemonic, mnemonic_entropy, sizeof(mnemonic_entropy), &mnemonic_entropy_len));
 
-    // Only 12 or 24 word mnemonics are supported
-    JADE_ASSERT(mnemonic_entropy_len == BIP39_ENTROPY_LEN_128 || mnemonic_entropy_len == BIP39_ENTROPY_LEN_256);
+    // Ruby: 12, 15, 18, 21 or 24 word mnemonics are supported
+    JADE_ASSERT(is_mnemonic_entropy_len(mnemonic_entropy_len));
 }
 
 // Clear the network type restriction
@@ -566,8 +577,8 @@ bool keychain_store(const uint8_t* aeskey, const size_t aeslen)
     // 1. Get serialised data to encrypt/persist
     if (mnemonic_entropy_len) {
         // Use mnemonic entropy
-        // Only 12 or 24 word mnemonics are supported
-        JADE_ASSERT(mnemonic_entropy_len == BIP39_ENTROPY_LEN_128 || mnemonic_entropy_len == BIP39_ENTROPY_LEN_256);
+        // Ruby: 12, 15, 18, 21 or 24 word mnemonics are supported
+        JADE_ASSERT(is_mnemonic_entropy_len(mnemonic_entropy_len));
         JADE_ASSERT(mnemonic_entropy_len <= sizeof(mnemonic_entropy));
         JADE_ASSERT(mnemonic_entropy_len < sizeof(serialized));
         p_serialized_data = mnemonic_entropy;
@@ -628,8 +639,8 @@ bool keychain_load(const uint8_t* aeskey, const size_t aeslen)
     }
 
     // 2. Cache mnemonic entropy or deserialise keychain
-    if (serialized_data_len == BIP39_ENTROPY_LEN_128 || serialized_data_len == BIP39_ENTROPY_LEN_256) {
-        // Write mnemonic entropy - only 12 or 24 word mnemonics are supported
+    if (is_mnemonic_entropy_len(serialized_data_len)) {
+        // Write mnemonic entropy - Ruby: 12, 15, 18, 21 or 24 word mnemonics are supported
         memcpy(mnemonic_entropy, serialized, serialized_data_len);
         mnemonic_entropy_len = serialized_data_len;
     } else if (serialized_data_len == SEED_BLOB_LEN) {

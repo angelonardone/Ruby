@@ -20,6 +20,7 @@
 #include <sodium/utils.h>
 
 #include <wally_bip32.h>
+#include <wally_bip39.h>
 #include <wally_bip85.h>
 
 int register_multisig_file(const char* multisig_file, size_t multisig_file_len, const char** errmsg);
@@ -306,16 +307,28 @@ static bool test_storage_with_pin(jade_process_t* process, const bool legacy)
 }
 
 // Test storing mnemonic entropy in storage, and deriving wallet with passphrase when reloading
-// NOTE: only 12- and 24- words supported
+// NOTE: Ruby: 12, 15, 18, 21 and 24 words supported (15, 18 and 21 only when restoring a wallet,
+// so those phrases are made here from random entropy, not by keychain_get_new_mnemonic())
 static bool test_storage_with_passphrase(jade_process_t* process, const size_t nwords)
 {
     JADE_ASSERT(process);
+    JADE_ASSERT(nwords >= 12 && nwords <= 24 && nwords % 3 == 0);
 
     uint8_t aeskey[AES_KEY_LEN_256];
     get_random(aeskey, AES_KEY_LEN_256);
 
-    char* mnemonic;
-    keychain_get_new_mnemonic(&mnemonic, nwords);
+    char* mnemonic = NULL;
+    if (nwords == 12 || nwords == 24) {
+        keychain_get_new_mnemonic(&mnemonic, nwords);
+    } else {
+        // 4 bytes of entropy for every 3 words
+        uint8_t entropy[BIP39_ENTROPY_LEN_256];
+        const size_t entropy_len = nwords / 3 * 4;
+        get_random(entropy, entropy_len);
+        if (bip39_mnemonic_from_bytes(NULL, entropy, entropy_len, &mnemonic) != WALLY_OK) {
+            FAIL();
+        }
+    }
     if (!mnemonic) {
         FAIL();
     }
@@ -344,7 +357,8 @@ static bool test_storage_with_passphrase(jade_process_t* process, const size_t n
     if (!storage_get_encrypted_blob(blob, sizeof(blob), &blob_len)) {
         FAIL();
     }
-    const size_t expected_blob_len = nwords == 12 ? MNEMONIC_12_ENTROPY_BLOBLEN : MNEMONIC_24_ENTROPY_BLOBLEN;
+    // Ruby: the entropy of 15, 18 and 21 words (20, 24, 28 bytes) pads to 32 bytes, as that of 12 words does
+    const size_t expected_blob_len = nwords == 24 ? MNEMONIC_24_ENTROPY_BLOBLEN : MNEMONIC_12_ENTROPY_BLOBLEN;
     if (blob_len != expected_blob_len) {
         FAIL();
     }
@@ -554,6 +568,16 @@ bool debug_selfcheck(jade_process_t* process)
         FAIL();
     }
     if (!test_storage_with_passphrase(process, 24)) {
+        FAIL();
+    }
+    // Ruby: the lengths a wallet can only be restored from
+    if (!test_storage_with_passphrase(process, 15)) {
+        FAIL();
+    }
+    if (!test_storage_with_passphrase(process, 18)) {
+        FAIL();
+    }
+    if (!test_storage_with_passphrase(process, 21)) {
         FAIL();
     }
 
