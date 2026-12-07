@@ -8,6 +8,49 @@ The firmware version shown on the device and returned as `JADE_VERSION` by `get_
 Jade's tags (`1.0.41`, …) are ignored, so merging upstream Jade does not change Ruby's version. The protocol keeps
 Jade's names (`JADE_VERSION`, `JADE_STATE`, …) on purpose: clients depend on them.
 
+## [ruby-1.0.4] - 2026-12-07
+
+ruby-1.0.3 plus (DistributedCryptography docs `ruby-menus-cleanup-2026-12-07.md`):
+
+### Three menus removed
+
+A Ruby wallet of the DistributedCryptography application is its recovery words alone, behind a PIN and the wallet's
+oracle. Three Jade features did not fit that and are gone from the menus:
+
+- **Export Xpub** (*Options > Wallet*): the item, `display_xpub_qr()` and the screen that drew the account xpub as
+  a QR. *Wallet* now lists *Registered Wallets* and *BIP85*. The RPC `get_xpub` stays (see below).
+- **BIP39 Passphrase** (*Options* of a Ruby with no wallet and of a locked Ruby): the item, its Frequency / Method
+  screens and the passphrase keyboards. **Ruby always derives the wallet with the empty passphrase**, also on a Ruby
+  where an older firmware stored *Always Ask* or *Next Login Only*: `keychain_get_passphrase_freq()` answers
+  `PASSPHRASE_NEVER` whatever the stored flags say and `get_passphrase()` (`main/process/mnemonic.c`) gives the empty
+  string. `debug_set_mnemonic` (debug builds) refuses a non-empty `passphrase`. **A wallet that was used WITH a
+  passphrase on an older Ruby opens as the wallet of its words without the passphrase** (another fingerprint): move
+  its coins before updating.
+- **Temporary Signer** (same two menus): the item and its "temporarily log in with a recovery phrase" question.
+  *Options* of a Ruby with no wallet is now *Settings*; of a locked Ruby, *Device*. The temporary wallet itself
+  stays in the code for `debug_set_mnemonic` / `set_seed` (debug builds, the tests) and for the QR mode of boards with
+  a camera, which Ruby's boards (M5Stack Basic, FIRE) do not build. `restore_seed` and Replace Ruby never used it.
+
+Help links no longer shown on the M5 boards: `/ruby/xpub`, `/ruby/passphrase`, `/ruby/temporary`.
+
+### The master xpub does not leave Ruby
+
+- **New RPC `get_master_fingerprint`**: the 4-byte fingerprint of the master key, no parameters, no screen, only for
+  the host that unlocked Ruby with the PIN.
+- **`get_xpub` answers only for an account or below it**: a path of at least three indexes, the first three
+  hardened, purpose 44', 48', 49', 84' or 86' (`ruby_xpub_path_allowed`, `main/utils/util.h`). The empty path (the
+  master xpub), `m/86'`, `m/86'/0'`, a non-hardened account and any other purpose are refused with
+  `CBOR_RPC_BAD_PARAMETERS`. **A deliberate difference from Jade**, which answers the empty path (HWI asks for it):
+  the application only wanted the fingerprint, and the master public key + chain code is the worst key that can
+  leave the device (one non-hardened private key below it, or the discrete logarithm of the public key, gives the
+  master private key: every account and every hardened branch). Programs written for Jade that read the master
+  xpub do not work with Ruby.
+- `jadepy`: `get_master_fingerprint()`. `docs/index.rst`, section "Ruby specific".
+
+Needs DistricutedCryptographyLib with `RubyClient.GetMasterFingerprint` using the new call (it falls back to the
+master xpub on a device that answers "Unknown method": an official Jade, a Ruby before 1.0.4). An older library with
+Ruby 1.0.4 fails with "Ruby gives the xpub of an account only".
+
 ## [ruby-1.0.3] - 2026-12-07
 
 ruby-1.0.2 plus:

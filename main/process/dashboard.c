@@ -129,6 +129,7 @@ void sign_attestation_process(void* process_ptr);
 void register_otp_process(void* process_ptr);
 void get_otp_code_process(void* process_ptr);
 void get_xpubs_process(void* process_ptr);
+void get_master_fingerprint_process(void* process_ptr); // Ruby
 void get_registered_multisigs_process(void* process_ptr);
 void get_registered_multisig_process(void* process_ptr);
 void register_multisig_process(void* process_ptr);
@@ -213,8 +214,6 @@ gui_activity_t* make_storage_stats_activity(size_t entries_used, size_t entries_
 gui_activity_t* make_wallet_erase_pin_info_activity(void);
 gui_activity_t* make_wallet_erase_pin_options_activity(gui_view_node_t** pin_text);
 
-gui_activity_t* make_bip39_passphrase_prefs_activity(
-    gui_view_node_t** frequency_textbox, gui_view_node_t** method_textbox);
 
 gui_activity_t* make_otp_activity(void);
 gui_activity_t* make_new_otp_activity(void);
@@ -594,6 +593,9 @@ static void dispatch_message(jade_process_t* process)
             task_function = get_otp_code_process;
         } else if (IS_METHOD("get_xpub")) {
             task_function = get_xpubs_process;
+        } else if (IS_METHOD("get_master_fingerprint")) {
+            // Ruby: the 4-byte fingerprint only - the master xpub does not leave Ruby
+            task_function = get_master_fingerprint_process;
         } else if (IS_METHOD("get_registered_multisigs")) {
             task_function = get_registered_multisigs_process;
         } else if (IS_METHOD("get_registered_multisig")) {
@@ -926,20 +928,6 @@ static void initialise_wallet(const bool temporary_restore)
     if (keychain_get()) {
         select_initial_connection(offer_qr_temporary);
     }
-}
-
-static bool offer_temporary_wallet_login(void)
-{
-    const char* message[] = { "Do you want to", "temporarily log in with", "a recovery phrase?" };
-    if (!await_continueback_activity(NULL, message, 3, true, "distributedcryptography.com/ruby/temporary")) {
-        // User decided against it
-        return false;
-    }
-
-    // Initialise 'temporary' wallet
-    const bool temporary_restore = true;
-    initialise_wallet(temporary_restore);
-    return true;
 }
 
 #ifdef CONFIG_BOARD_TYPE_JADE_ANY
@@ -1425,99 +1413,6 @@ static void handle_wallet_erase_pin(void)
                 break;
             }
         }
-    }
-}
-
-// Handle passphrase preferences
-static inline const char* passphrase_frequency_desc_from_flags(const passphrase_freq_t freq, const bool shortname)
-{
-    return freq == PASSPHRASE_ALWAYS ? "Always Ask"
-        : freq == PASSPHRASE_ONCE    ? (shortname ? "Next Login" : "Next Login Only")
-                                     : "Disabled";
-}
-static inline const char* passphrase_method_desc_from_flags(const passphrase_type_t type)
-{
-    return type == PASSPHRASE_WORDLIST ? "WordList" : "Manual";
-}
-
-static void handle_passphrase_prefs()
-{
-    passphrase_freq_t freq = keychain_get_passphrase_freq();
-    passphrase_type_t type = keychain_get_passphrase_type();
-
-    // In some cases may need to use shorter names on smaller displays
-    const bool menu_freq_shortname = CONFIG_DISPLAY_WIDTH < 320;
-    const bool carousel_freq_shortname = false;
-
-    gui_view_node_t* frequency_item = NULL;
-    gui_view_node_t* method_item = NULL;
-    gui_activity_t* const act = make_bip39_passphrase_prefs_activity(&frequency_item, &method_item);
-    update_menu_item(frequency_item, "Frequency", passphrase_frequency_desc_from_flags(freq, menu_freq_shortname));
-    update_menu_item(method_item, "Method", passphrase_method_desc_from_flags(type));
-    gui_set_current_activity(act);
-
-    gui_view_node_t* frequency_textbox = NULL;
-    gui_activity_t* const act_freq = make_carousel_activity("Frequency", NULL, &frequency_textbox);
-    gui_update_text(frequency_textbox, passphrase_frequency_desc_from_flags(freq, carousel_freq_shortname));
-
-    gui_view_node_t* method_textbox = NULL;
-    gui_activity_t* const act_method = make_carousel_activity("Method", NULL, &method_textbox);
-    gui_update_text(method_textbox, passphrase_method_desc_from_flags(type));
-
-    while (true) {
-        // Show, and await button click
-        gui_set_current_activity(act);
-
-        int32_t ev_id = gui_activity_wait_button(act, BTN_PASSPHRASE_EXIT);
-        if (ev_id == BTN_PASSPHRASE_FREQUENCY) {
-            // Never -> Once -> Always -> Once ...
-            gui_set_current_activity(act_freq);
-            while (true) {
-                gui_update_text(frequency_textbox, passphrase_frequency_desc_from_flags(freq, carousel_freq_shortname));
-                if (gui_activity_wait_event(act_freq, GUI_EVENT, ESP_EVENT_ANY_ID, NULL, &ev_id, NULL, 0)) {
-                    if (ev_id == GUI_WHEEL_LEFT_EVENT) {
-                        freq = (freq == PASSPHRASE_NEVER  ? PASSPHRASE_ALWAYS
-                                : freq == PASSPHRASE_ONCE ? PASSPHRASE_NEVER
-                                                          : PASSPHRASE_ONCE);
-                    } else if (ev_id == GUI_WHEEL_RIGHT_EVENT) {
-                        freq = (freq == PASSPHRASE_NEVER  ? PASSPHRASE_ONCE
-                                : freq == PASSPHRASE_ONCE ? PASSPHRASE_ALWAYS
-                                                          : PASSPHRASE_NEVER);
-                    } else if (ev_id == gui_get_click_event()) {
-                        // Done
-                        break;
-                    }
-                }
-            }
-            update_menu_item(
-                frequency_item, "Frequency", passphrase_frequency_desc_from_flags(freq, menu_freq_shortname));
-        } else if (ev_id == BTN_PASSPHRASE_METHOD) {
-            gui_set_current_activity(act_method);
-            while (true) {
-                gui_update_text(method_textbox, passphrase_method_desc_from_flags(type));
-                if (gui_activity_wait_event(act_method, GUI_EVENT, ESP_EVENT_ANY_ID, NULL, &ev_id, NULL, 0)) {
-                    if (ev_id == GUI_WHEEL_LEFT_EVENT || ev_id == GUI_WHEEL_RIGHT_EVENT) {
-                        type = (type == PASSPHRASE_FREETEXT ? PASSPHRASE_WORDLIST : PASSPHRASE_FREETEXT);
-                    } else if (ev_id == gui_get_click_event()) {
-                        // Done
-                        break;
-                    }
-                }
-            }
-            update_menu_item(method_item, "Method", passphrase_method_desc_from_flags(type));
-        } else if (ev_id == BTN_PASSPHRASE_HELP) {
-            await_qr_help_activity("distributedcryptography.com/ruby/passphrase");
-        } else if (ev_id == BTN_PASSPHRASE_EXIT) {
-            // Done
-            break;
-        }
-    }
-
-    // If user updated the passphrase settings, save the new settings
-    if (freq != keychain_get_passphrase_freq() || type != keychain_get_passphrase_type()) {
-        keychain_set_passphrase_frequency(freq);
-        keychain_set_passphrase_type(type);
-        keychain_persist_key_flags();
     }
 }
 
@@ -2463,11 +2358,6 @@ static void handle_settings(const bool startup_menu)
             act = make_display_settings_activity();
             break;
 
-        case BTN_SETTINGS_BIP39_PASSPHRASE:
-            // persist settings in storage
-            handle_passphrase_prefs();
-            break;
-
         case BTN_SETTINGS_REGISTERED_WALLETS:
             // Potentially shows so many screens, menu screen will have been freed
             handle_registered_wallets();
@@ -2482,10 +2372,6 @@ static void handle_settings(const bool startup_menu)
             offer_jade_reset();
             break;
 
-        case BTN_SETTINGS_XPUB_EXPORT:
-            display_xpub_qr();
-            break;
-
         case BTN_SETTINGS_BIP85:
             handle_bip85_mnemonic();
             break;
@@ -2496,14 +2382,6 @@ static void handle_settings(const bool startup_menu)
             // asap, and b) the process may have invalidated the menu screens/activities we are using here.
             // ofc if the user declines starting the process, staying in the loop is fine/correct.
             done = offer_pinserver_qr_unlock();
-            break;
-
-        case BTN_SETTINGS_TEMPORARY_WALLET_LOGIN:
-            // If the user starts the process of creating a temporary wallet, we must break out here and not
-            // go back to the menu, as a) the 'auth_user' message probably needs to be handled asap, and b) the
-            // setup process may have invalidated the menu screens/activities we are using in this loop.
-            // ofc if the user declines starting the process, staying in the loop is fine/correct.
-            done = offer_temporary_wallet_login();
             break;
 
 #if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)

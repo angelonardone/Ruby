@@ -85,12 +85,18 @@ void debug_set_mnemonic_process(void* process_ptr)
         if (rpc_has_field_data("passphrase", &params)) {
             written = 0;
             rpc_get_string("passphrase", sizeof(passphrase), &params, passphrase, &written);
-            if (written == 0 || written > PASSPHRASE_MAX_LEN) {
+            if (written > PASSPHRASE_MAX_LEN) {
                 jade_process_reject_message(
                     process, CBOR_RPC_BAD_PARAMETERS, "Failed to extract valid passphrase from parameters");
                 goto cleanup;
             }
-            p_passphrase = passphrase;
+            if (written != 0) {
+                // Ruby: no BIP39 passphrase - a wallet with one could not be made on a real Ruby
+                jade_process_reject_message(
+                    process, CBOR_RPC_BAD_PARAMETERS, "Ruby has no BIP39 passphrase: the wallet is its words alone");
+                goto cleanup;
+            }
+            p_passphrase = NULL;
         }
 
         // Derive a keychain from the passed mnemonic and passphrase

@@ -6,6 +6,10 @@ the wallet in RAM is replaced). Each phrase is loaded with debug_set_mnemonic (t
 keychain_cache_mnemonic_entropy() as the words typed on Ruby), then the master fingerprint and the Taproot
 account key m/86'/1'/0' are compared with the ones computed here with embit.
 
+Ruby 1.0.4: the fingerprint comes from get_master_fingerprint (get_xpub no longer answers above an account; on
+an older Ruby or a Jade the script falls back to get_xpub m/0), and a BIP39 passphrase must be REFUSED (Ruby has
+none); on older firmware the passphrase cases check the wallet of words + passphrase instead.
+
   pip install cbor2 pyserial embit
   python tests/ruby_restore_lengths.py tcp:127.0.0.1:30121      (or COM4, /dev/ttyUSB0)
 
@@ -35,9 +39,27 @@ def expected(mnemonic, passphrase):
 
 
 def fingerprint_of(jade):
-    # the master fingerprint is the parent fingerprint of a depth-1 key
+    try:
+        return bytes(jade.get_master_fingerprint()).hex()
+    except Exception as e:
+        if 'Unknown method' not in str(e):
+            raise
+    # Jade, Ruby before 1.0.4: the master fingerprint is the parent fingerprint of a depth-1 key
     xpub = jade.get_xpub('localtest', [0])
     return bip32.HDKey.from_base58(xpub).fingerprint.hex()
+
+
+def has_passphrase(jade):
+    # Ruby 1.0.4 and newer have no BIP39 passphrase (and have get_master_fingerprint)
+    try:
+        jade.clean_reset()
+        jade.set_mnemonic(bip39.mnemonic_from_bytes(b'\x7f' * 16))
+        jade.get_master_fingerprint()
+        return False
+    except Exception as e:
+        if 'Unknown method' not in str(e):
+            raise
+        return True
 
 
 def connect(device):
@@ -64,6 +86,8 @@ def main():
 
     jade = connect(device)
     print('device', device, jade.get_version_info()['JADE_VERSION'], flush=True)
+    passphrase_expected = has_passphrase(jade)
+    print('BIP39 passphrase:', 'supported (older firmware)' if passphrase_expected else 'must be refused', flush=True)
 
     for nwords in (12, 15, 18, 21, 24):
         mnemonic = bip39.mnemonic_from_bytes(b'\x7f' * (nwords // 3 * 4))
@@ -72,6 +96,14 @@ def main():
         for passphrase in (None, PASSPHRASE):
             name = f'{nwords} words' + (' + passphrase' if passphrase else '')
             want_fp, want_xpub = expected(mnemonic, passphrase)
+            if passphrase and not passphrase_expected:
+                try:
+                    jade.clean_reset()
+                    jade.set_mnemonic(mnemonic, passphrase)
+                    check(name + ' refused', False, 'accepted')
+                except Exception as e:
+                    check(name + ' refused', 'no BIP39 passphrase' in str(e), str(e)[:80])
+                continue
             try:
                 jade.clean_reset()
                 assert jade.set_mnemonic(mnemonic, passphrase) is True

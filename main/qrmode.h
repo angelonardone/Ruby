@@ -27,9 +27,6 @@
 #define ACCOUNT_INDEX_FLAGS_SHIFT 16
 #define EXPORT_XPUB_PATH_LEN 4
 
-// Display singlesig xpub qr code
-void display_xpub_qr(void);
-
 // Handle scanning a QR - supports addresses and PSBTs
 void handle_scan_qr(void);
 

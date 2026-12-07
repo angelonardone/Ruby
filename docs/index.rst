@@ -1778,6 +1778,37 @@ sign_psbt reply
 Ruby specific
 =============
 
+.. _get_master_fingerprint_request:
+
+get_master_fingerprint request
+------------------------------
+
+Ruby 1.0.4.  The fingerprint of the wallet's master key, so that the host never needs the master xpub.  No parameters and no screen; as get_xpub, it is answered only to the host that unlocked Ruby with the PIN.
+
+.. code-block:: cbor
+
+    {
+        "id": "5",
+        "method": "get_master_fingerprint"
+    }
+
+.. _get_master_fingerprint_reply:
+
+get_master_fingerprint reply
+----------------------------
+
+.. code-block:: cbor
+
+    {
+        "id": "5",
+        "result": <4 bytes>
+    }
+
+get_xpub on Ruby
+----------------
+
+Ruby 1.0.4: get_xpub_request_ answers only for an account key or a key below it - a path of at least three indexes, the first three hardened, whose first index is 44', 48', 49', 84' or 86' (eg. m/86'/0'/0', m/48'/0'/0'/2', m/84'/1'/0'/0/5).  Any other path is refused with CBOR_RPC_BAD_PARAMETERS: the empty path (the master xpub), m/86', m/86'/0', a non-hardened account, another purpose.  This differs from Jade on purpose (Jade answers the empty path, and HWI asks for it): with the master public key and chain code, one non-hardened private key below it - or the discrete logarithm of the public key - gives the master private key, hence every account and every hardened branch of the wallet.  The paths under m/86'/c'/0'/7000' stay refused as before (the HSM on Ruby).
+
 .. _get_utility_keys_request:
 
 get_utility_keys request

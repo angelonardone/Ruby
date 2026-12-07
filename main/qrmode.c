@@ -225,43 +225,6 @@ static inline const char* xpub_wallettype_desc_from_flags(const uint32_t qr_flag
     return contains_flags(qr_flags, QR_XPUB_MULTISIG) ? "Multisig" : "Singlesig";
 }
 
-static gui_activity_t* create_display_xpub_qr_activity(const uint32_t qr_flags)
-{
-    const bool use_format_hdkey = false; // qr_flags & QR_XPUB_HDKEY;  - not currently in use
-    const char* const xpub_qr_format = use_format_hdkey ? BCUR_TYPE_CRYPTO_HDKEY : BCUR_TYPE_CRYPTO_ACCOUNT;
-    const script_variant_t script_variant = xpub_script_variant_from_flags(qr_flags);
-    const uint16_t account_index = qr_flags >> ACCOUNT_INDEX_FLAGS_SHIFT;
-
-    // Deduce path based on script type and main/test network restrictions
-    uint32_t path[EXPORT_XPUB_PATH_LEN]; // 3 or 4 - purpose'/cointype'/account'/[multisig bip48 script type']
-    size_t path_len = 0;
-    wallet_get_default_xpub_export_path(script_variant, account_index, path, EXPORT_XPUB_PATH_LEN, &path_len);
-
-    // Construct BC-UR CBOR message for 'crypto-account' or 'crypto-hdkey' bcur
-    uint8_t cbor[128];
-    size_t written = 0;
-    if (use_format_hdkey) {
-        bcur_build_cbor_crypto_hdkey(path, path_len, cbor, sizeof(cbor), &written);
-    } else {
-        bcur_build_cbor_crypto_account(script_variant, path, path_len, cbor, sizeof(cbor), &written);
-    }
-
-    // Map BCUR cbor into a series of QR-code icons
-    Icon* icons = NULL;
-    size_t num_icons = 0;
-    const uint8_t qrcode_version = qr_version_from_flags(QR_DENSITY_LOW); // always use low density for xpub export
-    bcur_create_qr_icons(cbor, written, xpub_qr_format, qrcode_version, &icons, &num_icons);
-
-    // Create xpub activity for those icons
-    char pathstr[MAX_PATH_STR_LEN(EXPORT_XPUB_PATH_LEN)];
-    const bool path_only = false;
-    const bool ret = wallet_bip32_path_as_str(path, path_len, pathstr, sizeof(pathstr), path_only);
-    JADE_ASSERT(ret);
-    const char* label = contains_flags(qr_flags, QR_XPUB_MULTISIG) ? "Multisig" : "Singlesig";
-    const uint8_t frames_per_qr = qr_framerate_from_flags(QR_SPEED_LOW); // always use slow framerate for xpub export
-    return make_show_xpub_qr_activity(label, pathstr, icons, num_icons, frames_per_qr);
-}
-
 bool handle_xpub_options(uint32_t* qr_flags, bool for_descriptor)
 {
     JADE_ASSERT(qr_flags);
@@ -377,35 +340,6 @@ bool handle_xpub_options(uint32_t* qr_flags, bool for_descriptor)
     // Return to indicate if any options were updated
     storage_set_qr_flags(*qr_flags);
     return true;
-}
-
-// Display xpub qr code
-void display_xpub_qr(void)
-{
-    uint32_t qr_flags = storage_get_qr_flags();
-
-    // Create show xpub activity for those icons
-    gui_activity_t* act = create_display_xpub_qr_activity(qr_flags);
-
-    while (true) {
-        // Show, and await button click
-        gui_set_current_activity(act);
-
-        const int32_t ev_id = gui_activity_wait_button(act, BTN_XPUB_EXIT);
-        if (ev_id == BTN_XPUB_OPTIONS) {
-            const bool for_descriptor = false;
-            if (handle_xpub_options(&qr_flags, for_descriptor)) {
-                // Options were updated - re-create xpub screen
-                act = create_display_xpub_qr_activity(qr_flags);
-            }
-        } else if (ev_id == BTN_QR_BRIGHTNESS) {
-            gui_next_qrcode_color();
-            gui_repaint(act->root_node);
-        } else if (ev_id == BTN_XPUB_EXIT) {
-            // Done
-            break;
-        }
-    }
 }
 
 // Helper to get user to select and load registered wallet record

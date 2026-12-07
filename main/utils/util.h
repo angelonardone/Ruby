@@ -138,6 +138,21 @@ static inline bool ruby_is_hsm_reserved_path(const uint32_t* path, const size_t 
         && path[2] == harden(0) && path[3] == harden(RUBY_HSM_BRANCH);
 }
 
+// Ruby: the paths get_xpub answers. Only an account key or below it:
+//   purpose' / coin' / account' [/ ...]  with purpose 44, 48, 49, 84 or 86 and the first three indexes hardened.
+// So the master xpub (empty path), m/purpose' and m/purpose'/coin' never leave Ruby: with one of those and a
+// single non-hardened private key below it - or the discrete log of the public key - every account under it,
+// the hardened branches included (3000', 6000', 7000', 8000' of the utility keys and the HSM), would be open.
+// The master FINGERPRINT has its own call, get_master_fingerprint.
+static inline bool ruby_xpub_path_allowed(const uint32_t* path, const size_t path_len)
+{
+    if (!path || path_len < 3 || !(path[0] & 0x80000000) || !(path[1] & 0x80000000) || !(path[2] & 0x80000000)) {
+        return false;
+    }
+    const uint32_t purpose = path[0] & ~0x80000000;
+    return purpose == 44 || purpose == 48 || purpose == 49 || purpose == 84 || purpose == 86;
+}
+
 // Return the first index where all remaining elements are unhardened.
 // A return value >= `path_len` indicates the entire path is hardened.
 static inline size_t path_get_unhardened_tail_index(const uint32_t* path, const size_t path_len)

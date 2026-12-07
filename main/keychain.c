@@ -139,10 +139,9 @@ void keychain_set_passphrase_frequency(const passphrase_freq_t freq)
 
 passphrase_freq_t keychain_get_passphrase_freq(void)
 {
-    // NOTE: Both flags set implies 'once only'
-    return (key_flags & KEY_FLAGS_USER_TO_ENTER_PASSPHRASE)
-        ? ((key_flags & KEY_FLAGS_AUTO_DEFAULT_PASSPHRASE) ? PASSPHRASE_ONCE : PASSPHRASE_ALWAYS)
-        : PASSPHRASE_NEVER;
+    // Ruby: no BIP39 passphrase - whatever an older firmware stored in the key flags ('Always Ask',
+    // 'Next Login Only'), the wallet is derived with the empty passphrase (see get_passphrase()).
+    return PASSPHRASE_NEVER;
 }
 
 void keychain_set_passphrase_type(const passphrase_type_t type)

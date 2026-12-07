@@ -964,6 +964,18 @@ class JadeAPI:
         params = {'network': network, 'path': path}
         return self._jadeRpc('get_xpub', params)
 
+    def get_master_fingerprint(self):
+        """
+        Ruby only (1.0.4+): RPC call to fetch the fingerprint of the master key.
+        Ruby's get_xpub refuses the empty path (the master xpub does not leave Ruby).
+
+        Returns
+        -------
+        bytes
+            the 4-byte bip32 fingerprint of the master key
+        """
+        return self._jadeRpc('get_master_fingerprint')
+
     def get_registered_multisigs(self):
         """
         RPC call to fetch brief summaries of any multisig wallets registered to this signer.

@@ -1451,65 +1451,14 @@ cleanup:
     return qr_scanned;
 }
 
-static void get_freetext_passphrase(char* passphrase, const size_t passphrase_len)
-{
-    JADE_ASSERT(passphrase && passphrase_len);
-    passphrase[0] = '\0';
-
-    // We will need this activity later when confirming
-    gui_view_node_t* text_to_confirm = NULL;
-    gui_activity_t* const confirm_passphrase_activity = make_confirm_passphrase_activity(passphrase, &text_to_confirm);
-    int32_t ev_id;
-
-    // For passphrase we want all 4 keyboards
-    keyboard_entry_t kb_entry = { .max_allowed_len = passphrase_len - 1 };
-    kb_entry.keyboards[0] = KB_LOWER_CASE_CHARS;
-    kb_entry.keyboards[1] = KB_UPPER_CASE_CHARS;
-    kb_entry.keyboards[2] = KB_NUMBERS_SYMBOLS;
-    kb_entry.keyboards[3] = KB_REMAINING_SYMBOLS;
-    kb_entry.num_kbs = 4;
-
-    make_keyboard_entry_activity(&kb_entry, "Enter Passphrase");
-    JADE_ASSERT(kb_entry.activity);
-
-    SENSITIVE_PUSH(kb_entry.strdata, sizeof(kb_entry.strdata));
-    bool is_confirmed = false;
-    while (!is_confirmed) {
-        // Run the keyboard entry loop to get a typed passphrase
-        run_keyboard_entry_loop(&kb_entry);
-
-        // Ask user to confirm passphrase
-        gui_update_text(text_to_confirm, kb_entry.len > 0 ? kb_entry.strdata : "<no passphrase>");
-        gui_set_current_activity(confirm_passphrase_activity);
-        gui_activity_wait_event(confirm_passphrase_activity, GUI_BUTTON_EVENT, ESP_EVENT_ANY_ID, NULL, &ev_id, NULL, 0);
-        is_confirmed = (ev_id == BTN_YES);
-    }
-
-    JADE_ASSERT(kb_entry.len < passphrase_len);
-    strcpy(passphrase, kb_entry.strdata);
-    SENSITIVE_POP(kb_entry.strdata);
-}
-
+// Ruby: there is no BIP39 passphrase. A Ruby wallet is its recovery words alone (the hot wallets, the restore
+// in software, the Wallet Backup / TEV of the seed and the utility keys are built on that), so the wallet is
+// ALWAYS derived with the empty passphrase - also on a Ruby where an older firmware stored 'Always Ask' or
+// 'Next Login Only' (the stored preference is ignored, see keychain_get_passphrase_freq()).
 void get_passphrase(char* passphrase, const size_t passphrase_len)
 {
     JADE_ASSERT(passphrase && passphrase_len);
     passphrase[0] = '\0';
-
-    if (keychain_get_passphrase_freq() == PASSPHRASE_NEVER) {
-        // Auto apply the empty passphrase - return empty immediately
-        return;
-    }
-
-    // Ask user to enter passphrase
-    if (keychain_get_passphrase_type() == PASSPHRASE_WORDLIST) {
-        // Passphrase made up only of bip39 wordlist words
-        const size_t nwords
-            = get_wordlist_words(WORDLIST_PASSPHRASE, WORDLIST_PASSPHRASE_MAX_WORDS, passphrase, passphrase_len);
-        JADE_LOGI("%u wordlist words used for passphrase", (unsigned int)nwords);
-    } else {
-        // Free-text passphrase
-        get_freetext_passphrase(passphrase, passphrase_len);
-    }
 }
 
 bool derive_keychain(const bool temporary_restore, const char* mnemonic)
