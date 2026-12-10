@@ -8,7 +8,7 @@ The firmware version shown on the device and returned as `JADE_VERSION` by `get_
 Jade's tags (`1.0.41`, …) are ignored, so merging upstream Jade does not change Ruby's version. The protocol keeps
 Jade's names (`JADE_VERSION`, `JADE_STATE`, …) on purpose: clients depend on them.
 
-## [Unreleased] (ruby-1.0.5)
+## [ruby-1.0.5] - 2026-12-10
 
 ruby-1.0.4 plus the SegWit default of the DistributedCryptography application (its docs `segwit-default.md` and
 `ruby-segwit-handoff.md`, 2026-12-09: new wallets are BIP84, the groups are native P2WSH, Taproot is deprecated) and
