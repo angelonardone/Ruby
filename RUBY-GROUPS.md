@@ -1,6 +1,7 @@
 # Ruby and DistributedCryptography groups
 
-What the Ruby firmware adds to Jade for the **Taproot groups** of the DistributedCryptography wallet, and why.
+What the Ruby firmware adds to Jade for the **Taproot groups** of the DistributedCryptography wallet, and why
+(since ruby-1.0.5 also for the **SegWit Delegated group**, section 6).
 The wallet side (the C# library in the NBitcoin fork, `DistricutedCryptographyLib`) builds the payments and sends
 them to Ruby; this document describes what Ruby accepts, checks, shows and signs, and the group registration.
 The RPC messages are in [docs/index.rst](docs/index.rst) ("Ruby specific").
@@ -12,6 +13,7 @@ The RPC messages are in [docs/index.rst](docs/index.rst) ("Ruby specific").
 | Script path of `multi_a` leaves (Delegated member, Multi Signature) | `69392994` | `main/utils/psbt.c`, `main/process/sign_psbt.c` |
 | Script path of the bounty leaf of a Time Encrypted Vault | `8086d1d0` (branch `tev-bounty`) | `main/utils/psbt.c` |
 | MuSig2 groups: round 1 `musig2_nonces`, round 2 in `sign_psbt`, registration of MuSig2 leaves | (this branch, `musig2-ruby`) | `main/musig2.[ch]`, `main/process/musig2_nonces.c`, `main/process/sign_psbt.c`, `main/utils/psbt.c` (key iterator), `main/group.[ch]` (types 3 and 4), `main/process/register_group.c`, `main/process/get_registered_groups.c`, `main/ui/group.c`, `main/keychain.c` (wipe), `main/process/dashboard.c`, `main/process.c` and `main/utils/temporary_stack.c` (allow-lists), `main/amalgamated.c` |
+| SegWit Delegated group (P2WSH `or_d`): registration type `segwit-delegated`, its change recognised | branch `segwit-default` (ruby-1.0.5) | `main/group.[ch]`, `main/process/register_group.c`, `main/process/sign_psbt.c` |
 | Group registration: Ruby recognises the group's change | `be9f95d7` | `main/group.[ch]`, `main/process/register_group.c`, `main/process/get_registered_groups.c`, `main/ui/group.c`, `main/process/sign_psbt.c`, `main/process/get_receive_address.c`, `main/process/dashboard.c`, `main/process/debug_clean.c`, `main/process.c` (reply allowed), `main/storage.[ch]`, `main/process/register_multisig.c` and `register_descriptor.c` (storage reserve), `main/amalgamated.c` and `components/libwally-core/CMakeLists.txt` (`ENABLE_MODULE_MUSIG`) |
 
 ## 1. The groups
@@ -239,6 +241,30 @@ An output to another group, even one registered on Ruby, is shown as a payment.
 declines, the payment goes on and Ruby shows the change), and add Ruby's key and path to the change output (the
 index of the change address is searched on the group's change chain, up to 2000).
 
+## 6. The SegWit Delegated group (ruby-1.0.5, 2026-12-09)
+
+The DistributedCryptography application made native SegWit its default (BIP84 wallets, P2WSH groups) and deprecated
+Taproot (no new Taproot groups; the existing ones still open and spend). Its **Delegated Multi Signature** group
+(GroupType 35) is a P2WSH script per address:
+
+    <owner> CHECKSIG IFDUP NOTIF k <m1> ... <mn> n CHECKMULTISIG ENDIF        = or_d(pk(owner),multi(k,members))
+
+- keys: each participant's chain xpubs (Ruby: chains 2 / 3 of its account, `m/84'/c'/0'/2` and `/3` for a BIP84
+  wallet, `m/86'/...` for an older BIP86 one), derived at the address index; the members in the order of their
+  serialized xpubs (the library's `SegWitMultiSigGroup`, `FixedOrder`), per chain;
+- witness: owner `[sig, script]`; members `[<>, sig..., <>, script]`;
+- signing: Jade signs any P2WSH input whose PSBT names Ruby's key (BIP32 derivation) and carries the witness script:
+  nothing new. With several coins the previous transactions must come too (Jade's segwit fee check, merged in 1.0.5),
+  else Ruby warns "Fee may be higher than shown";
+- registration: `register_group` type `segwit-delegated`, the same record as the Taproot groups (owner + members, both
+  chains), `group_get_script` builds the P2WSH; 2 to 16 members, any k;
+- in `sign_psbt` a P2WSH input that is the address of a registered SegWit group at Ruby's key path counts as a group
+  input, so the group's change (the change chain, with Ruby's key path on the output) is not shown. Searched once per
+  payment.
+
+The **Time Encrypted Vault** in P2WSH (GroupType 25) needs no registration: the owner `[sig, script]`, a bounty member
+after the date `[<>, sig, KEY, <>, script]` (the KEY is a preimage the host adds). Ruby signs them with SIGHASH_ALL.
+
 ## 4. For developers: two allow-lists of Jade
 
 Jade only runs functions it lists, and a function missing from a list stops the device (an assertion: on a CI build
@@ -253,6 +279,14 @@ To see such an assertion, build the CI emulator with `--log-cbor`: the log comes
 logs it; `RubyClient.Log` receives it).
 
 ## 5. Tests
+
+- SegWit default (2026-12-09, ruby-1.0.5): `dotnet run -c Release -- segwit tcp:127.0.0.1:<port>` (`SegWitTests`,
+  CI emulator + RegTest node): BIP84 keys (public info, utility keys = the software ones of m/84', purpose 49
+  refused), the HSM of m/84' (pubkeys, rotation independent of m/86', 7000' refused by `get_xpub`), a BIP84 payment
+  with 2 coins and change, the SegWit Delegated group with a Ruby member (last and first signer, with and without the
+  previous transactions), a Ruby owner (BIP84 and BIP86 chains), the registration (Ruby's addresses = the library's,
+  receiving and change, 16 members k 9), the Time Encrypted Vault P2WSH with a Ruby owner and a Ruby bounty member
+  (the KEY in the witness), every payment mined. 44 PASS.
 
 - MuSig2 (2026-11-17): `TESTRUBY_GROUPS=musig2 dotnet run -c Release -- groups tcp:127.0.0.1:<port>` (`MuSig2Tests`):
   registration of MuSig2 groups (Ruby's addresses = the library's, 2 to 15 signers, up to 462 leaves); the owner of

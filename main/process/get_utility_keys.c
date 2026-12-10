@@ -1,7 +1,7 @@
 #ifndef AMALGAMATED_BUILD
 // Ruby: export the DistributedCryptography wallet 'utility keys', encrypted to the host.
 //
-// The DistributedCryptography wallet derives, from its BIP86 account m/86'/c'/0', some hardened
+// The DistributedCryptography wallet derives, from its account m/<purpose>'/c'/0', some hardened
 // 'utility' keys used for things other than spending: login, chat, groups, local file encryption,
 // file exchange and its software HSM. With Ruby the seed and every spending key stay on the device;
 // only these hardened children are handed to the wallet (automatically, once the PIN has unlocked Ruby),
@@ -10,6 +10,9 @@
 // A hardened child private key reveals neither its parent nor its siblings, so these keys can not be
 // used to derive the account key or any spending key. The list of paths is fixed here: this call can
 // never export the master, the account or a spending (non-hardened) key.
+//
+// 'purpose' (optional, default 86): the account of the app wallet, 86 (BIP86 Taproot wallets) or 84 (BIP84 wallets,
+// the app's default since 2026-12-09). The reply names it, so the app can refuse an older Ruby that ignored it.
 //
 // The keys are returned as BIP32 serialized extended private keys (78 bytes each, version for the
 // network), concatenated in the order of UTILITY_KEY_PATHS, AES encrypted with an ECDH shared key
@@ -38,7 +41,7 @@
 static const unsigned char HMAC_UTILITY_KEYS_MESSAGE[]
     = { 'r', 'u', 'b', 'y', '_', 'u', 't', 'i', 'l', 'i', 't', 'y', '_', 'k', 'e', 'y', 's' };
 
-// The utility key paths, relative to the BIP86 account m/86'/c'/0' (all hardened).
+// The utility key paths, relative to the account m/<purpose>'/c'/0' (all hardened).
 // Order matters: it is the order of the keys in the returned (decrypted) buffer.
 #define UTILITY_KEY_MAX_PATH_LEN 2
 typedef struct {
@@ -58,6 +61,7 @@ static const utility_key_path_t UTILITY_KEY_PATHS[] = {
 #define UTILITY_KEYS_PLAINTEXT_LEN (NUM_UTILITY_KEYS * BIP32_SERIALIZED_LEN)
 
 typedef struct {
+    uint32_t purpose;
     uint8_t encrypted[AES_ENCRYPTED_LEN(UTILITY_KEYS_PLAINTEXT_LEN) + HMAC_SHA256_LEN];
     uint8_t pubkey[EC_PUBLIC_KEY_LEN];
     size_t encrypted_len;
@@ -71,9 +75,10 @@ void reply_utility_keys(const void* ctx, CborEncoder* container)
     JADE_ASSERT(data->encrypted_len);
 
     CborEncoder map_encoder;
-    CborError cberr = cbor_encoder_create_map(container, &map_encoder, 2);
+    CborError cberr = cbor_encoder_create_map(container, &map_encoder, 3);
     JADE_ASSERT(cberr == CborNoError);
 
+    add_uint_to_map(&map_encoder, "purpose", data->purpose);
     add_bytes_to_map(&map_encoder, "pubkey", data->pubkey, sizeof(data->pubkey));
     add_bytes_to_map(&map_encoder, "encrypted", data->encrypted, data->encrypted_len);
 
@@ -110,10 +115,11 @@ static bool get_encrypted_utility_keys(const network_t network_id, const uint8_t
     JADE_WALLY_VERIFY(
         wally_ec_public_key_from_private_key(eph_privkey, sizeof(eph_privkey), data->pubkey, sizeof(data->pubkey)));
 
-    // The BIP86 account m/86'/c'/0' - coin type 0' for mainnet, 1' for testnet/regtest.
+    // The account m/<purpose>'/c'/0' - coin type 0' for mainnet, 1' for testnet/regtest.
     // NOTE: we do not SKIP_HASH, as the parent fingerprint is part of the serialized keys
+    JADE_ASSERT(data->purpose == 84 || data->purpose == 86);
     const uint32_t coin = network_to_type(network_id) == NETWORK_TYPE_MAIN ? 0 : 1;
-    const uint32_t account_path[] = { harden(86), harden(coin), harden(0) };
+    const uint32_t account_path[] = { harden(data->purpose), harden(coin), harden(0) };
     if (!wallet_get_hdkey(account_path, sizeof(account_path) / sizeof(account_path[0]), BIP32_FLAG_KEY_PRIVATE,
             &account)) {
         *errmsg = "Failed to derive account key";
@@ -179,7 +185,11 @@ void get_utility_keys_process(void* process_ptr)
     // has unlocked Ruby for this same host (checked above). Typing the PIN is the user's approval; the keys
     // are only the fixed hardened utility children, never the account or a spending key.
 
-    utility_keys_data_t data = { .encrypted_len = 0 };
+    utility_keys_data_t data = { .encrypted_len = 0, .purpose = rpc_get_uint32_or("purpose", &params, 86) };
+    if (data.purpose != 84 && data.purpose != 86) {
+        jade_process_reject_message(process, CBOR_RPC_BAD_PARAMETERS, "The purpose is 84 or 86");
+        goto cleanup;
+    }
     const char* errmsg = NULL;
     if (!get_encrypted_utility_keys(network_id, pubkey, pubkey_len, &data, &errmsg)) {
         jade_process_reject_message(process, CBOR_RPC_INTERNAL_ERROR, errmsg);

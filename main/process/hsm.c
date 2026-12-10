@@ -2,6 +2,8 @@
 // Ruby: RPCs of the HSM of DistributedCryptography on Ruby (docs/ruby-hsm-mode.md section 8, hsm.h).
 //
 // Normal mode (after the PIN):
+// Every call takes an optional 'purpose' (86 = BIP86 wallets, the default; 84 = BIP84 wallets, since 2026-12-09): the
+// account m/<purpose>'/<coin>'/0' whose HSM keys and generations are meant. The reply names it ('purpose').
 //   hsm_generations {branch}                       -> {current, decrypt_only}
 //   hsm_rotate {branch}                            screen: rotate -> {current, decrypt_only}
 //   hsm_finish {branch, generation}                screen: finish -> {current, decrypt_only}
@@ -34,6 +36,7 @@
 #define HSM_MAX_PAYLOAD_LEN 12288
 
 typedef struct {
+    uint32_t purpose; // always in the reply (0 = not set: the HSM mode requests)
     bool has_generations;
     hsm_generations_t generations;
     bool has_pubkey;
@@ -50,13 +53,16 @@ void reply_hsm(const void* ctx, CborEncoder* container)
 {
     const hsm_reply_t* const r = (const hsm_reply_t*)ctx;
     JADE_ASSERT(r);
-    const size_t fields = (r->has_generations ? 2 : 0) + (r->has_pubkey ? 1 : 0) + (r->generation ? 1 : 0)
-        + (r->signature_len ? 1 : 0) + (r->num_points ? 1 : 0);
+    const size_t fields = (r->purpose ? 1 : 0) + (r->has_generations ? 2 : 0) + (r->has_pubkey ? 1 : 0)
+        + (r->generation ? 1 : 0) + (r->signature_len ? 1 : 0) + (r->num_points ? 1 : 0);
     CborEncoder map;
     CborError cberr = cbor_encoder_create_map(container, &map, fields ? fields : 1);
     JADE_ASSERT(cberr == CborNoError);
     if (!fields) {
         add_boolean_to_map(&map, "ok", true);
+    }
+    if (r->purpose) {
+        add_uint_to_map(&map, "purpose", r->purpose);
     }
     if (r->has_generations) {
         add_uint_to_map(&map, "current", r->generations.current);
@@ -108,6 +114,17 @@ static bool get_branch(jade_process_t* process, const CborValue* params, uint32_
     return true;
 }
 
+// The optional 'purpose' (default 86)
+static bool get_purpose(jade_process_t* process, const CborValue* params, uint32_t* purpose)
+{
+    *purpose = rpc_get_uint32_or("purpose", params, HSM_DEFAULT_PURPOSE);
+    if (!hsm_purpose_valid(*purpose)) {
+        jade_process_reject_message(process, CBOR_RPC_BAD_PARAMETERS, "The purpose is 84 or 86");
+        return false;
+    }
+    return true;
+}
+
 static const char* branch_name(const uint32_t branch) { return branch == HSM_BRANCH_RUBY ? "HSM on Ruby" : "HSM"; }
 
 // ---------------------------------------------------------------- generations
@@ -118,12 +135,12 @@ void hsm_generations_process(void* process_ptr)
     ASSERT_CURRENT_MESSAGE(process, "hsm_generations");
     ASSERT_KEYCHAIN_UNLOCKED_BY_MESSAGE_SOURCE(process);
     GET_MSG_PARAMS(process);
-    uint32_t branch = 0;
-    if (!get_branch(process, &params, &branch)) {
+    uint32_t branch = 0, purpose = 0;
+    if (!get_branch(process, &params, &branch) || !get_purpose(process, &params, &purpose)) {
         goto cleanup;
     }
-    hsm_reply_t r = { .has_generations = true };
-    hsm_load_generations(branch, &r.generations);
+    hsm_reply_t r = { .purpose = purpose, .has_generations = true };
+    hsm_load_generations(purpose, branch, &r.generations);
     reply(process, &r);
 cleanup:
     return;
@@ -135,12 +152,12 @@ void hsm_rotate_process(void* process_ptr)
     ASSERT_CURRENT_MESSAGE(process, "hsm_rotate");
     ASSERT_KEYCHAIN_UNLOCKED_BY_MESSAGE_SOURCE(process);
     GET_MSG_PARAMS(process);
-    uint32_t branch = 0;
-    if (!get_branch(process, &params, &branch)) {
+    uint32_t branch = 0, purpose = 0;
+    if (!get_branch(process, &params, &branch) || !get_purpose(process, &params, &purpose)) {
         goto cleanup;
     }
-    hsm_reply_t r = { .has_generations = true };
-    hsm_load_generations(branch, &r.generations);
+    hsm_reply_t r = { .purpose = purpose, .has_generations = true };
+    hsm_load_generations(purpose, branch, &r.generations);
     hsm_generations_t* const g = &r.generations;
     if (g->num_decrypt_only >= HSM_MAX_DECRYPT_ONLY || g->current >= HSM_MAX_GENERATION) {
         jade_process_reject_message(process, CBOR_RPC_BAD_PARAMETERS, "Finish an older rotation first");
@@ -162,7 +179,7 @@ void hsm_rotate_process(void* process_ptr)
     g->decrypt_only[0] = g->current;
     g->num_decrypt_only++;
     g->current++;
-    if (!hsm_store_generations(branch, g)) {
+    if (!hsm_store_generations(purpose, branch, g)) {
         jade_process_reject_message(process, CBOR_RPC_INTERNAL_ERROR, "Failed to store the generations");
         goto cleanup;
     }
@@ -177,16 +194,16 @@ void hsm_finish_process(void* process_ptr)
     ASSERT_CURRENT_MESSAGE(process, "hsm_finish");
     ASSERT_KEYCHAIN_UNLOCKED_BY_MESSAGE_SOURCE(process);
     GET_MSG_PARAMS(process);
-    uint32_t branch = 0, generation = 0;
-    if (!get_branch(process, &params, &branch)) {
+    uint32_t branch = 0, generation = 0, purpose = 0;
+    if (!get_branch(process, &params, &branch) || !get_purpose(process, &params, &purpose)) {
         goto cleanup;
     }
     if (!rpc_get_uint32("generation", &params, &generation)) {
         jade_process_reject_message(process, CBOR_RPC_BAD_PARAMETERS, "No generation");
         goto cleanup;
     }
-    hsm_reply_t r = { .has_generations = true };
-    hsm_load_generations(branch, &r.generations);
+    hsm_reply_t r = { .purpose = purpose, .has_generations = true };
+    hsm_load_generations(purpose, branch, &r.generations);
     hsm_generations_t* const g = &r.generations;
     size_t at = g->num_decrypt_only;
     for (size_t i = 0; i < g->num_decrypt_only; ++i) {
@@ -210,7 +227,7 @@ void hsm_finish_process(void* process_ptr)
     }
     memmove(g->decrypt_only + at, g->decrypt_only + at + 1, (g->num_decrypt_only - at - 1) * sizeof(uint32_t));
     g->num_decrypt_only--;
-    if (!hsm_store_generations(branch, g)) {
+    if (!hsm_store_generations(purpose, branch, g)) {
         jade_process_reject_message(process, CBOR_RPC_INTERNAL_ERROR, "Failed to store the generations");
         goto cleanup;
     }
@@ -226,12 +243,12 @@ void hsm_set_generation_process(void* process_ptr)
     ASSERT_CURRENT_MESSAGE(process, "hsm_set_generation");
     ASSERT_KEYCHAIN_UNLOCKED_BY_MESSAGE_SOURCE(process);
     GET_MSG_PARAMS(process);
-    uint32_t branch = 0;
-    if (!get_branch(process, &params, &branch)) {
+    uint32_t branch = 0, purpose = 0;
+    if (!get_branch(process, &params, &branch) || !get_purpose(process, &params, &purpose)) {
         goto cleanup;
     }
-    hsm_reply_t r = { .has_generations = true };
-    hsm_load_generations(branch, &r.generations);
+    hsm_reply_t r = { .purpose = purpose, .has_generations = true };
+    hsm_load_generations(purpose, branch, &r.generations);
     if (r.generations.current != 1 || r.generations.num_decrypt_only) {
         jade_process_reject_message(
             process, CBOR_RPC_BAD_PARAMETERS, "The generations of this Ruby were already set or rotated");
@@ -277,7 +294,7 @@ void hsm_set_generation_process(void* process_ptr)
         jade_process_reject_message(process, CBOR_RPC_USER_CANCELLED, "Declined on Ruby");
         goto cleanup;
     }
-    if (!hsm_store_generations(branch, &g)) {
+    if (!hsm_store_generations(purpose, branch, &g)) {
         jade_process_reject_message(process, CBOR_RPC_INTERNAL_ERROR, "Failed to store the generations");
         goto cleanup;
     }
@@ -304,20 +321,24 @@ void hsm_get_pubkey_process(void* process_ptr)
         jade_process_reject_message(process, CBOR_RPC_BAD_PARAMETERS, "Invalid index");
         goto cleanup;
     }
+    uint32_t purpose = 0;
+    if (!get_purpose(process, &params, &purpose)) {
+        goto cleanup;
+    }
     const uint32_t wanted = rpc_get_uint32_or("generation", &params, 0);
     hsm_generations_t gens;
-    hsm_load_generations(HSM_BRANCH_RUBY, &gens);
+    hsm_load_generations(purpose, HSM_BRANCH_RUBY, &gens);
     const uint32_t generation = wanted ? wanted : gens.current;
     if (!hsm_generation_loaded(&gens, generation)) {
         jade_process_reject_message(process, CBOR_RPC_BAD_PARAMETERS, "Generation not loaded");
         goto cleanup;
     }
     const bool mainnet = network_to_type(network_id) == NETWORK_TYPE_MAIN;
-    if (!hsm_wallet_child_key(mainnet, HSM_BRANCH_RUBY, generation, index, privkey, sizeof(privkey))) {
+    if (!hsm_wallet_child_key(mainnet, purpose, HSM_BRANCH_RUBY, generation, index, privkey, sizeof(privkey))) {
         jade_process_reject_message(process, CBOR_RPC_INTERNAL_ERROR, "Failed to derive the key");
         goto cleanup;
     }
-    hsm_reply_t r = { .has_pubkey = true, .generation = generation };
+    hsm_reply_t r = { .purpose = purpose, .has_pubkey = true, .generation = generation };
     JADE_WALLY_VERIFY(wally_ec_public_key_from_private_key(privkey, sizeof(privkey), r.pubkey, sizeof(r.pubkey)));
     reply(process, &r);
 cleanup:
@@ -382,6 +403,10 @@ void hsm_enter_process(void* process_ptr)
         jade_process_reject_message(process, CBOR_RPC_BAD_PARAMETERS, "Not with a temporary wallet");
         goto cleanup;
     }
+    uint32_t purpose = 0;
+    if (!get_purpose(process, &params, &purpose)) {
+        goto cleanup;
+    }
     const bool mainnet = network_to_type(network_id) == NETWORK_TYPE_MAIN;
 
     // 1. Ruby's ephemeral key for the API key
@@ -417,18 +442,18 @@ void hsm_enter_process(void* process_ptr)
 
         // The user agrees on Ruby: Ruby stops being a wallet until it restarts
         hsm_generations_t gens;
-        hsm_load_generations(HSM_BRANCH_RUBY, &gens);
+        hsm_load_generations(purpose, HSM_BRANCH_RUBY, &gens);
         char fp_line[32];
         const uint8_t* const fp = keychain_get()->xpriv.hash160;
-        int ret = snprintf(fp_line, sizeof(fp_line), "Wallet %02X%02X%02X%02X, gen %lu", fp[0], fp[1], fp[2], fp[3],
-            gens.current);
+        int ret = snprintf(fp_line, sizeof(fp_line), "%02X%02X%02X%02X BIP%lu gen %lu", fp[0], fp[1], fp[2], fp[3],
+            purpose, gens.current);
         JADE_ASSERT(ret > 0 && ret < sizeof(fp_line));
         const char* message[] = { "Start the HSM on Ruby?", "Ruby stops working as", "a wallet until restart", fp_line };
         if (!await_yesno_activity("HSM on Ruby", message, 4, false, HSM_HELP_URL)) {
             jade_process_reject_message(process, CBOR_RPC_USER_CANCELLED, "Declined on Ruby");
             goto cleanup;
         }
-        if (!hsm_mode_enter(mainnet, api_key, api_key_len, utc_time)) {
+        if (!hsm_mode_enter(mainnet, purpose, api_key, api_key_len, utc_time)) {
             jade_process_reject_message(process, CBOR_RPC_INTERNAL_ERROR, "Failed to start the HSM");
             goto cleanup;
         }

@@ -1166,6 +1166,7 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
     char group_name[NVS_KEY_NAME_MAX_SIZE] = { '\0' };
     group_data_t* group = NULL;
     bool group_change_abandoned = false;
+    bool segwit_group_searched = false;
     // Ruby: MuSig2 inputs (round 2): whatever happens, Ruby's secret nonces are wiped at the end
     bool has_musig2_inputs = false;
     // Ruby: the signature hash of each single-signature input, computed before the screens
@@ -1230,9 +1231,42 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
         const uint32_t psbt_in_tap_merkle_root = 0x18; // From BIP-174
         const bool is_musig2_input = musig2_input_present(input);
         has_musig2_inputs = has_musig2_inputs || is_musig2_input;
-        const bool is_group_input = sig_type == WALLY_SIGTYPE_SW_V1
+        const bool is_taproot_group_input = sig_type == WALLY_SIGTYPE_SW_V1
             && (is_musig2_input || input->taproot_leaf_scripts.num_items
                 || wally_map_get_integer(&input->psbt_fields, psbt_in_tap_merkle_root));
+
+        // Ruby (2026-12-09): a P2WSH input of a registered SegWit group (Delegated P2WSH, group.h) - the owner alone or
+        // the members. Signed as any P2WSH input; recognised only to tell the group's own change in the outputs. The
+        // records are searched once per payment (by the first P2WSH input), so other P2WSH payments stay fast.
+        bool is_segwit_group_input = false;
+        size_t witness_script_len = 0;
+        if (!is_taproot_group_input && sig_type == WALLY_SIGTYPE_SW_V0
+            && wally_psbt_get_input_witness_script_len(psbt, index, &witness_script_len) == WALLY_OK
+            && witness_script_len) {
+            size_t path_len = 0;
+            uint32_t path[MAX_PATH_LEN];
+            uint8_t chain = 0;
+            if (key_iter_get_path(&iter, path, MAX_PATH_LEN, &path_len)) {
+                if (group) {
+                    is_segwit_group_input = group_type_is_segwit(group->type)
+                        && group_script_matches(
+                            group, network_id, path, path_len, utxo->script, utxo->script_len, &chain);
+                } else if (!segwit_group_searched) {
+                    segwit_group_searched = true;
+                    group_data_t* const candidate = JADE_MALLOC(sizeof(group_data_t));
+                    if (get_suitable_group_record(network_id, path, path_len, utxo->script, utxo->script_len,
+                            group_name, sizeof(group_name), candidate)
+                        && group_type_is_segwit(candidate->type)) {
+                        group = candidate;
+                        is_segwit_group_input = true;
+                    } else {
+                        free(candidate);
+                        group_name[0] = '\0';
+                    }
+                }
+            }
+        }
+        const bool is_group_input = is_taproot_group_input || is_segwit_group_input;
 
         const size_t num_keys = key_iter_get_num_keys(&iter);
         if (is_group_input) {
@@ -1264,7 +1298,7 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
             update_aggregate_scripts_flavour(script_flavour, &aggregate_inputs_scripts_flavour);
         }
 
-        // Ruby: a group input - see if every group input is an address of the same registered group, and if so keep
+        // Ruby: a group input (Taproot or SegWit) - see if every group input is an address of the same registered group, and if so keep
         // the record to recognise the group's change (and receiving) addresses in the outputs
         if (is_group_input) {
             if (!group_change_abandoned) {

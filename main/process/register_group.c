@@ -17,11 +17,11 @@
 #include <ctype.h>
 #include <sodium/utils.h>
 
-// Ruby: register a DistributedCryptography Taproot group (see group.h and RUBY-GROUPS.md)
+// Ruby: register a DistributedCryptography group: Taproot, or SegWit Delegated (see group.h and RUBY-GROUPS.md)
 //
 // params: network, group_name (storage key, <= 15 chars), label (shown on Ruby, <= 40 chars),
-//         type ("delegated" | "multisig" | "musig2-delegated" | "musig2-multisig"), threshold (k),
-//         owner: { receiving: xpub, change: xpub }              (delegated and musig2-delegated only)
+//         type ("delegated" | "multisig" | "musig2-delegated" | "musig2-multisig" | "segwit-delegated"), threshold (k),
+//         owner: { receiving: xpub, change: xpub }              (delegated, musig2-delegated, segwit-delegated)
 //         signers: [ { receiving: xpub, change: xpub }, ... ]  (the members / every signer, any order)
 //         receiving_path, change_path: this Ruby's chain paths (its key in the group is one of the xpubs above)
 
@@ -89,6 +89,8 @@ static bool group_rpc_parse(
         group->type = GROUP_TYPE_MUSIG2_DELEGATED;
     } else if (written && !strcmp(type, "musig2-multisig")) {
         group->type = GROUP_TYPE_MUSIG2_MULTISIG;
+    } else if (written && !strcmp(type, "segwit-delegated")) {
+        group->type = GROUP_TYPE_SEGWIT_DELEGATED;
     } else {
         *errmsg = "Invalid group type";
         return false;
@@ -121,7 +123,7 @@ static bool group_rpc_parse(
     size_t num_signers = 0;
     if (!rpc_get_array("signers", params, &signers, &num_signers) || num_signers < 2
         || num_signers > MAX_GROUP_SIGNERS) {
-        *errmsg = "Invalid signers (2 to 15)";
+        *errmsg = "Invalid signers (2 to 16)";
         return false;
     }
     CborValue item;
@@ -139,9 +141,8 @@ static bool group_rpc_parse(
     }
     group->num_signers = (uint8_t)num_signers;
 
-    const size_t num_leaves = group_num_leaves(num_signers, threshold);
-    if (!num_leaves || num_leaves > MAX_GROUP_LEAVES) {
-        *errmsg = "Too many combinations of signers for Ruby";
+    if (!group_shape_valid(group->type, num_signers, threshold)) {
+        *errmsg = threshold > num_signers ? "Invalid threshold" : "Too many combinations of signers for Ruby";
         return false;
     }
 

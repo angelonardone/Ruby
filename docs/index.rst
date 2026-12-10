@@ -1814,7 +1814,7 @@ Ruby 1.0.4: get_xpub_request_ answers only for an account key or a key below it 
 get_utility_keys request
 ------------------------
 
-Used by the DistributedCryptography wallet to fetch its 'utility keys': the hardened children of the BIP86 account m/86'/c'/0' that the wallet uses for things other than spending (login, chat, groups, local files, file encryption, software HSM).  The user must confirm on the device.  The seed, the account key and every spending key stay on Ruby: the list of exported paths is fixed in the firmware and only contains hardened children, which reveal neither their parent nor their siblings.
+Used by the DistributedCryptography wallet to fetch its 'utility keys': the hardened children of its account m/86'/c'/0' (or m/84'/c'/0', Ruby 1.0.5) that the wallet uses for things other than spending (login, chat, groups, local files, file encryption, software HSM).  The user must confirm on the device.  The seed, the account key and every spending key stay on Ruby: the list of exported paths is fixed in the firmware and only contains hardened children, which reveal neither their parent nor their siblings.
 
 .. code-block:: cbor
 
@@ -1823,10 +1823,12 @@ Used by the DistributedCryptography wallet to fetch its 'utility keys': the hard
         "method": "get_utility_keys",
         "params": {
             "network": "mainnet",
-            "pubkey": <33 bytes>
+            "pubkey": <33 bytes>,
+            "purpose": 84
         }
     }
 
+* 'purpose' (optional, Ruby 1.0.5): 86 (the default: BIP86 wallets) or 84 (BIP84 wallets); any other value is refused.
 * 'network' selects the coin type (0' for mainnet, 1' for testnet/localtest) and the xprv/tprv version of the returned keys.
 * 'pubkey' is the host ephemeral public key used, with a Ruby ephemeral key, for the ECDH shared secret that encrypts the reply.
 
@@ -1840,14 +1842,16 @@ get_utility_keys reply
     {
         "id": "8341",
         "result": {
+            "purpose": 84,
             "pubkey": <33 bytes>,
             "encrypted": <bytes>
         }
     }
 
+* 'purpose' (Ruby 1.0.5) is the account the keys come from: a host asking for 84 must refuse a reply without it (an older Ruby ignores the parameter and hands the keys of m/86').
 * 'pubkey' is the Ruby ephemeral public key for the ECDH shared secret.
 * 'encrypted' is the output of libwally aes_cbc_with_ecdh_key() (iv, AES-256-CBC ciphertext, hmac) with the label 'ruby_utility_keys', as for get_bip85_bip39_entropy.
-* Decrypted, it is 6 BIP32 serialized extended private keys (78 bytes each) in this order, relative to m/86'/c'/0': 1000'/0' (login), 2000'/0' (chat), 3000'/0' (groups), 4000'/0' (json files), 5000'/0' (file encryption), 6000' (HSM root).
+* Decrypted, it is 6 BIP32 serialized extended private keys (78 bytes each) in this order, relative to m/<purpose>'/c'/0': 1000'/0' (login), 2000'/0' (chat), 3000'/0' (groups), 4000'/0' (json files), 5000'/0' (file encryption), 6000' (HSM root).
 * A wallet restored from the same mnemonic (no BIP39 passphrase) derives exactly the same keys.
 
 .. _sign_psbt_ruby:
@@ -1876,6 +1880,8 @@ Used for the Taproot groups of the DistributedCryptography wallet (see RUBY-GROU
 
 * 'fee_options' holds up to 3 psbts. Ruby shows the payment once with every fee ('Sign N Fees') and, after that one approval, signs 'psbt' (the reply) and remembers the approval of each option: a following 'sign_psbt' of an approved option is signed without asking, once.
 * An option is approved with the payment only if it spends the same coins and pays the same outputs in the same order, except that one output gets less, or is dropped, by exactly the extra fee. Any other option is refused ('A fee option does not spend the same coins', ...).
+* SegWit v0 inputs (Jade 2026-11, in Ruby 1.0.5): with more than one input, an input without its previous transaction ('non_witness_utxo') makes the fee unverifiable; Ruby shows the fee it can verify with 'Fee not final', then 'Fee may be higher than shown. Sign anyway?'. Ruby signs SegWit v0 inputs only with SIGHASH_ALL.
+* A P2WSH input that is the address of a registered SegWit group (type 'segwit-delegated') at Ruby's key path is a group input, as the Taproot ones.
 * The outputs that are addresses of a registered group (see register_group_request_) are recognised when every input signed is of that group: on its change chain they are change (not shown, not counted as spent); on its receiving chain they are shown as the wallet's own.
 
 .. _register_group_request:
@@ -1883,7 +1889,7 @@ Used for the Taproot groups of the DistributedCryptography wallet (see RUBY-GROU
 register_group request
 ----------------------
 
-Registers a DistributedCryptography Taproot group (Delegated, Multi Signature, or one of the MuSig2 groups: Advanced Delegated, Advanced Multi Signature), so Ruby recognises the group's own addresses: in a payment of that group its change is not shown for confirmation.  The user confirms the group and its first address on the device.  Ruby keeps the keys once each and calculates the addresses itself (main/group.c).  Up to 24 groups, as long as the storage keeps its reserve.
+Registers a DistributedCryptography group - Taproot (Delegated, Multi Signature, or one of the MuSig2 groups: Advanced Delegated, Advanced Multi Signature) or, since Ruby 1.0.5, the SegWit Delegated group (P2WSH) - so Ruby recognises the group's own addresses: in a payment of that group its change is not shown for confirmation.  The user confirms the group and its first address on the device.  Ruby keeps the keys once each and calculates the addresses itself (main/group.c).  Up to 24 groups, as long as the storage keeps its reserve.
 
 .. code-block:: cbor
 
@@ -1909,7 +1915,8 @@ Registers a DistributedCryptography Taproot group (Delegated, Multi Signature, o
 
 * 'group_name' is the storage name, at most 15 characters; 'label' is shown on Ruby, at most 40 printable characters.
 * 'type' is 'delegated' (the internal key is the owner's key) or 'multisig' (the internal key is the BIP327 MuSig2 aggregate of all the signers; no 'owner'); 'musig2-delegated' and 'musig2-multisig' are the same, but each leaf is ONE key, the BIP327 aggregate of the combination (<x-only KeyAgg(KeySort(keys))> OP_CHECKSIG).
-* 'threshold' is k: every k-combination of the signers is one leaf (a multi_a script, or the MuSig2 key of the combination; k >= 2 for the MuSig2 types).  2 to 15 signers, at most 2000 combinations.  A MuSig2 address costs one key aggregation per leaf (measured on the emulator: about 0.3 s for 3 leaves, 4.4 s for 462).
+* 'segwit-delegated' (Ruby 1.0.5): the P2WSH address of <owner> CHECKSIG IFDUP NOTIF k <members> n CHECKMULTISIG ENDIF (miniscript or_d(pk(owner),multi(k,members))), the keys derived at the address index, the members sorted by their serialized xpubs; 2 to 16 members, any k.
+* 'threshold' is k: every k-combination of the signers is one leaf (a multi_a script, or the MuSig2 key of the combination; k >= 2 for the MuSig2 types).  2 to 16 signers, at most 2000 combinations (Taproot types).  A MuSig2 address costs one key aggregation per leaf (measured on the emulator: about 0.3 s for 3 leaves, 4.4 s for 462).
 * 'owner' and 'signers' are the chain extended public keys of every participant (any order: Ruby sorts the signers as the wallet does).
 * 'receiving_path' / 'change_path' are Ruby's own chain paths: Ruby's xpubs there must be the owner's or one signer's, on both chains.
 * Using an existing name with other keys replaces the record (the user is told); an identical registration answers 'true' at once.

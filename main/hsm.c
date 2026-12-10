@@ -18,11 +18,14 @@
 
 // ---------------------------------------------------------------- generations in flash
 
+bool hsm_purpose_valid(const uint32_t purpose) { return purpose == HSM_PURPOSE_BIP84 || purpose == HSM_PURPOSE_BIP86; }
+
 bool hsm_branch_valid(const uint32_t branch) { return branch == HSM_BRANCH_MEMORY || branch == HSM_BRANCH_RUBY; }
 
 // Stored as little-endian uint32: current, count, the decrypt-only generations
-void hsm_load_generations(const uint32_t branch, hsm_generations_t* gens)
+void hsm_load_generations(const uint32_t purpose, const uint32_t branch, hsm_generations_t* gens)
 {
+    JADE_ASSERT(hsm_purpose_valid(purpose));
     JADE_ASSERT(hsm_branch_valid(branch));
     JADE_ASSERT(gens);
     memset(gens, 0, sizeof(*gens));
@@ -30,14 +33,14 @@ void hsm_load_generations(const uint32_t branch, hsm_generations_t* gens)
 
     uint32_t data[2 + HSM_MAX_DECRYPT_ONLY];
     size_t written = 0;
-    if (!storage_get_hsm_generations(branch, (uint8_t*)data, sizeof(data), &written) || written < 2 * sizeof(uint32_t)
+    if (!storage_get_hsm_generations(purpose, branch, (uint8_t*)data, sizeof(data), &written) || written < 2 * sizeof(uint32_t)
         || written % sizeof(uint32_t)) {
         return;
     }
     const uint32_t count = data[1];
     if (data[0] < 1 || data[0] > HSM_MAX_GENERATION || count > HSM_MAX_DECRYPT_ONLY
         || written != (2 + count) * sizeof(uint32_t)) {
-        JADE_LOGE("Invalid HSM generations in flash for branch %lu", branch);
+        JADE_LOGE("Invalid HSM generations in flash for purpose %lu branch %lu", purpose, branch);
         return;
     }
     gens->current = data[0];
@@ -45,8 +48,9 @@ void hsm_load_generations(const uint32_t branch, hsm_generations_t* gens)
     memcpy(gens->decrypt_only, data + 2, count * sizeof(uint32_t));
 }
 
-bool hsm_store_generations(const uint32_t branch, const hsm_generations_t* gens)
+bool hsm_store_generations(const uint32_t purpose, const uint32_t branch, const hsm_generations_t* gens)
 {
+    JADE_ASSERT(hsm_purpose_valid(purpose));
     JADE_ASSERT(hsm_branch_valid(branch));
     JADE_ASSERT(gens);
     JADE_ASSERT(gens->current >= 1 && gens->current <= HSM_MAX_GENERATION);
@@ -56,7 +60,8 @@ bool hsm_store_generations(const uint32_t branch, const hsm_generations_t* gens)
     data[0] = gens->current;
     data[1] = gens->num_decrypt_only;
     memcpy(data + 2, gens->decrypt_only, gens->num_decrypt_only * sizeof(uint32_t));
-    return storage_set_hsm_generations(branch, (const uint8_t*)data, (2 + gens->num_decrypt_only) * sizeof(uint32_t));
+    return storage_set_hsm_generations(
+        purpose, branch, (const uint8_t*)data, (2 + gens->num_decrypt_only) * sizeof(uint32_t));
 }
 
 bool hsm_generation_loaded(const hsm_generations_t* gens, const uint32_t generation)
@@ -73,28 +78,30 @@ bool hsm_generation_loaded(const hsm_generations_t* gens, const uint32_t generat
     return false;
 }
 
-// The HSM path relative to nothing: 86'/<coin>'/0'/<branch>'/<generation>'
-static void hsm_generation_path(const bool mainnet, const uint32_t branch, const uint32_t generation, uint32_t* path)
+// The HSM path relative to nothing: <purpose>'/<coin>'/0'/<branch>'/<generation>'
+static void hsm_generation_path(
+    const bool mainnet, const uint32_t purpose, const uint32_t branch, const uint32_t generation, uint32_t* path)
 {
-    path[0] = harden(86);
+    JADE_ASSERT(hsm_purpose_valid(purpose));
+    path[0] = harden(purpose);
     path[1] = harden(mainnet ? 0 : 1);
     path[2] = harden(0);
     path[3] = harden(branch);
     path[4] = harden(generation);
 }
 
-bool hsm_wallet_child_key(const bool mainnet, const uint32_t branch, const uint32_t generation, const uint32_t index,
+bool hsm_wallet_child_key(const bool mainnet, const uint32_t purpose, const uint32_t branch, const uint32_t generation, const uint32_t index,
     uint8_t* privkey, const size_t privkey_len)
 {
     JADE_ASSERT(keychain_get());
     JADE_ASSERT(privkey);
     JADE_ASSERT(privkey_len == EC_PRIVATE_KEY_LEN);
-    if (!hsm_branch_valid(branch) || generation < 1 || generation > HSM_MAX_GENERATION || index & 0x80000000) {
+    if (!hsm_purpose_valid(purpose) || !hsm_branch_valid(branch) || generation < 1 || generation > HSM_MAX_GENERATION || index & 0x80000000) {
         return false;
     }
     // NOTE: derived directly from the master (wallet_get_hdkey refuses the 7000' branch on purpose)
     uint32_t path[6];
-    hsm_generation_path(mainnet, branch, generation, path);
+    hsm_generation_path(mainnet, purpose, branch, generation, path);
     path[5] = harden(index);
     struct ext_key derived;
     SENSITIVE_PUSH(&derived, sizeof(derived));
@@ -122,7 +129,7 @@ typedef struct {
     uint8_t fingerprint[BIP32_KEY_FINGERPRINT_LEN];
     uint32_t num_generations; // current first
     uint32_t generations[1 + HSM_MAX_DECRYPT_ONLY];
-    struct ext_key generation_keys[1 + HSM_MAX_DECRYPT_ONLY]; // m/86'/c'/0'/7000'/<generation>'
+    struct ext_key generation_keys[1 + HSM_MAX_DECRYPT_ONLY]; // m/<purpose>'/c'/0'/7000'/<generation>'
     uint8_t api_key[HSM_MAX_API_KEY_LEN];
     size_t api_key_len;
     uint64_t utc_at_enter;
@@ -167,16 +174,17 @@ static void hsm_wipe(void)
     }
 }
 
-bool hsm_mode_enter(const bool mainnet, const uint8_t* api_key, const size_t api_key_len, const uint64_t utc_time)
+bool hsm_mode_enter(const bool mainnet, const uint32_t purpose, const uint8_t* api_key, const size_t api_key_len,
+    const uint64_t utc_time)
 {
     JADE_ASSERT(keychain_get());
     JADE_ASSERT(!hsm_mode_active());
-    if (!api_key || !api_key_len || api_key_len > HSM_MAX_API_KEY_LEN || utc_time < 1700000000) {
+    if (!hsm_purpose_valid(purpose) || !api_key || !api_key_len || api_key_len > HSM_MAX_API_KEY_LEN || utc_time < 1700000000) {
         return false;
     }
 
     hsm_generations_t gens;
-    hsm_load_generations(HSM_BRANCH_RUBY, &gens);
+    hsm_load_generations(purpose, HSM_BRANCH_RUBY, &gens);
 
     hsm_wipe();
     hsm = JADE_CALLOC(1, sizeof(hsm_state_t));
@@ -190,7 +198,7 @@ bool hsm_mode_enter(const bool mainnet, const uint8_t* api_key, const size_t api
     hsm->num_generations = 1 + gens.num_decrypt_only;
     for (size_t i = 0; i < hsm->num_generations; ++i) {
         uint32_t path[5];
-        hsm_generation_path(mainnet, HSM_BRANCH_RUBY, hsm->generations[i], path);
+        hsm_generation_path(mainnet, purpose, HSM_BRANCH_RUBY, hsm->generations[i], path);
         if (bip32_key_from_parent_path(&keychain_get()->xpriv, path, 5, BIP32_FLAG_KEY_PRIVATE | BIP32_FLAG_SKIP_HASH,
                 &hsm->generation_keys[i])
             != WALLY_OK) {

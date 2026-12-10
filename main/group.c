@@ -37,6 +37,15 @@ static const uint8_t GROUP_RECORD_VERSION = 1;
 #define OP_CHECKSIGADD 0xba // BIP342
 #endif
 
+// (Jade 2026-11 dropped its uint32_to_le from utils/util.h: the record format keeps its own pair)
+static inline void group_uint32_to_le(const uint32_t val, uint8_t* buffer)
+{
+    buffer[0] = val & 0xFF;
+    buffer[1] = (val >> 8) & 0xFF;
+    buffer[2] = (val >> 16) & 0xFF;
+    buffer[3] = (val >> 24) & 0xFF;
+}
+
 static inline void group_uint32_from_le(const uint8_t* buffer, uint32_t* val)
 {
     *val = (uint32_t)buffer[0] | ((uint32_t)buffer[1] << 8) | ((uint32_t)buffer[2] << 16) | ((uint32_t)buffer[3] << 24);
@@ -53,11 +62,12 @@ static inline void group_uint32_from_le(const uint8_t* buffer, uint32_t* val)
 
 const char* group_type_name(const uint8_t type)
 {
-    return type == GROUP_TYPE_DELEGATED       ? "Delegated"
-        : type == GROUP_TYPE_MULTISIG         ? "Multi Signature"
-        : type == GROUP_TYPE_MUSIG2_DELEGATED ? "Adv. Delegated"
-        : type == GROUP_TYPE_MUSIG2_MULTISIG  ? "Adv. Multi Signature"
-                                              : "Unknown";
+    return type == GROUP_TYPE_SEGWIT_DELEGATED ? "Delegated"
+        : type == GROUP_TYPE_DELEGATED         ? "Taproot Delegated"
+        : type == GROUP_TYPE_MULTISIG          ? "Taproot Multi Sig."
+        : type == GROUP_TYPE_MUSIG2_DELEGATED  ? "Adv. Delegated"
+        : type == GROUP_TYPE_MUSIG2_MULTISIG   ? "Adv. Multi Signature"
+                                               : "Unknown";
 }
 
 const char* group_type_rpc_name(const uint8_t type)
@@ -66,13 +76,16 @@ const char* group_type_rpc_name(const uint8_t type)
         : type == GROUP_TYPE_MULTISIG         ? "multisig"
         : type == GROUP_TYPE_MUSIG2_DELEGATED ? "musig2-delegated"
         : type == GROUP_TYPE_MUSIG2_MULTISIG  ? "musig2-multisig"
+        : type == GROUP_TYPE_SEGWIT_DELEGATED ? "segwit-delegated"
                                               : "unknown";
 }
 
 bool group_type_has_owner(const uint8_t type)
 {
-    return type == GROUP_TYPE_DELEGATED || type == GROUP_TYPE_MUSIG2_DELEGATED;
+    return type == GROUP_TYPE_DELEGATED || type == GROUP_TYPE_MUSIG2_DELEGATED || type == GROUP_TYPE_SEGWIT_DELEGATED;
 }
+
+bool group_type_is_segwit(const uint8_t type) { return type == GROUP_TYPE_SEGWIT_DELEGATED; }
 
 bool group_type_is_musig2(const uint8_t type)
 {
@@ -80,6 +93,21 @@ bool group_type_is_musig2(const uint8_t type)
 }
 
 static bool musig_key_agg(const uint8_t (*compressed)[EC_PUBLIC_KEY_LEN], size_t n, uint8_t* xonly_out);
+size_t group_num_leaves(size_t n, size_t k);
+
+bool group_shape_valid(const uint8_t type, const size_t num_signers, const size_t threshold)
+{
+    if (type < GROUP_TYPE_DELEGATED || type > GROUP_TYPE_SEGWIT_DELEGATED || num_signers < 2
+        || num_signers > MAX_GROUP_SIGNERS || !threshold || threshold > num_signers
+        || (group_type_is_musig2(type) && threshold < 2)) {
+        return false;
+    }
+    if (group_type_is_segwit(type)) {
+        return true; // one CHECKMULTISIG, no leaves
+    }
+    const size_t num_leaves = group_num_leaves(num_signers, threshold);
+    return num_leaves && num_leaves <= MAX_GROUP_LEAVES;
+}
 
 size_t group_num_leaves(const size_t n, size_t k)
 {
@@ -319,6 +347,52 @@ static bool musig_key_agg(const uint8_t (*compressed)[EC_PUBLIC_KEY_LEN], const 
         && secp256k1_xonly_pubkey_serialize(ctx, xonly_out, &aggregate);
 }
 
+// The SegWit Delegated group (group.h): P2WSH of <owner> CHECKSIG IFDUP NOTIF k <members> n CHECKMULTISIG ENDIF
+#define SEGWIT_WITNESS_SCRIPT_MAX_LEN (1 + EC_PUBLIC_KEY_LEN + 3 + 1 + MAX_GROUP_SIGNERS * (1 + EC_PUBLIC_KEY_LEN) + 3)
+
+static bool group_get_segwit_script(
+    const group_data_t* group, const uint8_t chain, const uint32_t index, uint8_t* script, const size_t script_len)
+{
+    const size_t n = group->num_signers;
+    const size_t k = group->threshold;
+    if (script_len < WALLY_SCRIPTPUBKEY_P2WSH_LEN || n < 2 || n > MAX_GROUP_SIGNERS || n > 16 || !k || k > n) {
+        return false;
+    }
+    uint8_t witness_script[SEGWIT_WITNESS_SCRIPT_MAX_LEN];
+    size_t len = 0;
+    struct ext_key child;
+    if (bip32_key_from_parent(&group->owner[chain], index, BIP32_FLAG_KEY_PUBLIC | BIP32_FLAG_SKIP_HASH, &child)
+        != WALLY_OK) {
+        return false;
+    }
+    witness_script[len++] = EC_PUBLIC_KEY_LEN;
+    memcpy(witness_script + len, child.pub_key, EC_PUBLIC_KEY_LEN);
+    len += EC_PUBLIC_KEY_LEN;
+    witness_script[len++] = OP_CHECKSIG;
+    witness_script[len++] = OP_IFDUP;
+    witness_script[len++] = OP_NOTIF;
+    witness_script[len++] = OP_1 + (uint8_t)(k - 1);
+    for (size_t i = 0; i < n; ++i) {
+        if (bip32_key_from_parent(
+                &group->signers[chain][i], index, BIP32_FLAG_KEY_PUBLIC | BIP32_FLAG_SKIP_HASH, &child)
+            != WALLY_OK) {
+            return false;
+        }
+        witness_script[len++] = EC_PUBLIC_KEY_LEN;
+        memcpy(witness_script + len, child.pub_key, EC_PUBLIC_KEY_LEN);
+        len += EC_PUBLIC_KEY_LEN;
+    }
+    witness_script[len++] = OP_1 + (uint8_t)(n - 1);
+    witness_script[len++] = OP_CHECKMULTISIG;
+    witness_script[len++] = OP_ENDIF;
+    JADE_ASSERT(len <= sizeof(witness_script));
+
+    size_t written = 0;
+    return wally_witness_program_from_bytes(witness_script, len, WALLY_SCRIPT_SHA256, script, script_len, &written)
+        == WALLY_OK
+        && written == WALLY_SCRIPTPUBKEY_P2WSH_LEN;
+}
+
 static bool group_get_script_impl(
     const group_data_t* group, const uint8_t chain, const uint32_t index, uint8_t* script, const size_t script_len)
 {
@@ -327,6 +401,9 @@ static bool group_get_script_impl(
     JADE_ASSERT(script);
     if (script_len < WALLY_SCRIPTPUBKEY_P2TR_LEN || index & BIP32_INITIAL_HARDENED_CHILD) {
         return false;
+    }
+    if (group_type_is_segwit(group->type)) {
+        return group_get_segwit_script(group, chain, index, script, script_len);
     }
     const size_t n = group->num_signers;
     const size_t k = group->threshold;
@@ -495,7 +572,7 @@ bool group_to_bytes(const group_data_t* group, uint8_t* output, const size_t out
         JADE_ASSERT(group->chain_path_len[c] <= MAX_PATH_LEN);
         *p++ = (uint8_t)group->chain_path_len[c];
         for (size_t i = 0; i < group->chain_path_len[c]; ++i) {
-            uint32_to_le(group->chain_path[c][i], p);
+            group_uint32_to_le(group->chain_path[c][i], p);
             p += sizeof(uint32_t);
         }
     }
@@ -563,9 +640,7 @@ bool group_from_bytes(const uint8_t* bytes, const size_t bytes_len, group_data_t
     group->label[label_len] = '\0';
     p += label_len;
 
-    const size_t num_leaves = group_num_leaves(group->num_signers, group->threshold);
-    if (group->type < GROUP_TYPE_DELEGATED || group->type > GROUP_TYPE_MUSIG2_MULTISIG || group->num_signers < 2
-        || group->num_signers > MAX_GROUP_SIGNERS || !num_leaves || num_leaves > MAX_GROUP_LEAVES
+    if (!group_shape_valid(group->type, group->num_signers, group->threshold)
         || (group->we_are_owner && !group_type_has_owner(group->type))) {
         return false;
     }

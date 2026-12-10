@@ -8,6 +8,51 @@ The firmware version shown on the device and returned as `JADE_VERSION` by `get_
 Jade's tags (`1.0.41`, …) are ignored, so merging upstream Jade does not change Ruby's version. The protocol keeps
 Jade's names (`JADE_VERSION`, `JADE_STATE`, …) on purpose: clients depend on them.
 
+## [Unreleased] (ruby-1.0.5)
+
+ruby-1.0.4 plus the SegWit default of the DistributedCryptography application (its docs `segwit-default.md` and
+`ruby-segwit-handoff.md`, 2026-12-09: new wallets are BIP84, the groups are native P2WSH, Taproot is deprecated) and
+Blockstream Jade up to `661fa0fa`.
+
+### Merged from Jade (upstream/master `661fa0fa`, 62 commits)
+
+Among them: `auth_user` / `logout` check that the request comes from the interface that unlocked Ruby, and the PIN
+screen names that interface ("Unlock Ruby (USB)"); message and input buffers cleaned after use; the OTA hash check;
+registered multisig keys must be unique; wally `release_1.6.1` + 6 fixes; and **the segwit fee warning**: a payment
+that signs SegWit v0 inputs, with more than one input, whose coins come without the transaction that created them
+(`non_witness_utxo`) can not have its fee verified. Ruby then shows the fee it can verify with "Fee not final" and,
+after it, "Fee may be higher than shown. Sign anyway?". Inside Ruby's fee options (one screen for every fee level of
+a group payment) the same check applies; the fee levels are compared with the fee the transaction claims. The
+DistributedCryptography application sends the previous transactions, so its payments never show the warning.
+Zero-value inputs are refused. New help links: `/ruby/signtx`, `/ruby/fees`, `/ruby/inputs`.
+
+### BIP84 wallets
+
+- `get_utility_keys` takes an optional `purpose`: 86 (the default, as before) or 84. The keys are the same hardened
+  children (1000'/0' ... 6000') of `m/<purpose>'/c'/0'`. The reply names the `purpose`, so the application refuses
+  an older Ruby that would have ignored it.
+- The HSM on Ruby has one per purpose: every `hsm_*` call takes the optional `purpose` (86 default, 84), keys
+  `m/<purpose>'/c'/0'/<branch>'/<generation>'/<index>'`, generations stored per purpose (the BIP86 ones keep their
+  storage names `hsmgen6000` / `hsmgen7000`; BIP84: `hsm84g6000` / `hsm84g7000`). The replies name the `purpose`.
+  The branch `m/84'/c'/0'/7000'` is reserved exactly as `m/86'/c'/0'/7000'` (never exported, never signed by a PSBT).
+  The HSM confirmation shows `XXXXXXXX BIP84 gen N`.
+- Signing P2WPKH coins and recognising the P2WPKH change is Jade's own code.
+
+### The Delegated group in P2WSH
+
+- New group type `segwit-delegated` (`register_group`, `main/group.[ch]`): the application's Delegated Multi Signature
+  group in native P2WSH (GroupType 35), miniscript `or_d(pk(owner),multi(k,members))` =
+  `<owner> CHECKSIG IFDUP NOTIF k <m1> ... <mn> n CHECKMULTISIG ENDIF`, every key derived at the address index from
+  the participant's chain xpub, the members in the order of their serialized xpubs (as the library). 2 to 16 members,
+  any k (no combinations): `MAX_GROUP_SIGNERS` is now 16 for every type (the Taproot ones stay bound by their 2000
+  leaves). On Ruby it is listed as "Delegated"; the Taproot ones are now "Taproot Delegated" / "Taproot Multi Sig.".
+- `sign_psbt`: a P2WSH input whose script is a registered SegWit group's address at Ruby's key path is a group input:
+  when every input signed is of that group, its change is recognised and not shown (Taproot groups: as before). The
+  records are searched once per payment, so other P2WSH payments (Multi Signature) stay as fast as before.
+- Members, owner and the Time Encrypted Vault in P2WSH (GroupType 25, `or_d(pk(owner),and_v(v:after(t),
+  and_v(v:hash256(H),multi(1,members))))`) are signed as any P2WSH input (Jade): no firmware change was needed for
+  them. Ruby signs SegWit v0 inputs only with SIGHASH_ALL (the software signer of the vault uses ALL|ANYONECANPAY).
+
 ## [ruby-1.0.4] - 2026-12-07
 
 ruby-1.0.3 plus (DistributedCryptography docs `ruby-menus-cleanup-2026-12-07.md`):

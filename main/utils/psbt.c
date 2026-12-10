@@ -389,7 +389,7 @@ bool key_iter_next(key_iter* iter)
 
         ret = get_key(keypaths, iter->key_index, &keychain_get()->xpriv, &iter->hdkey, &found_index);
         JADE_WALLY_VERIFY(ret);
-        // Ruby: a keypath of ours under the HSM branch (m/86'/c'/0'/7000'/...) is never used: skip it, as if it
+        // Ruby: a keypath of ours under an HSM branch (m/86'/c'/0'/7000'/... or m/84'/...) is never used: skip it, as if it
         // were not our key, and look further (docs/ruby-hsm-mode.md section 3.1)
         while (found_index) {
             size_t found_path_len = 0;

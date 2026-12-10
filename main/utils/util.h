@@ -129,14 +129,14 @@ static inline bool ishardened(const uint32_t n) { return n & 0x80000000; }
 static inline uint32_t harden(const uint32_t n) { return n | 0x80000000; }
 static inline uint32_t unharden(const uint32_t n) { return n & ~0x80000000; }
 
-// Ruby: the branch of the HSM on Ruby, m/86'/<coin>'/0'/7000'/... (docs/ruby-hsm-mode.md section 3.1). It is never
-// exported and no RPC may use it: only the hsm_* calls derive under it. A path that starts with
-// 86' / 0' or 1' / 0' / 7000' is refused wherever a path comes from the host (RPC parameters, PSBT keypaths) and by
-// wallet_get_hdkey.
+// Ruby: the branch of the HSM on Ruby, m/<purpose>'/<coin>'/0'/7000'/... with purpose 86 or 84 (docs/ruby-hsm-mode.md
+// section 3.1; the BIP84 one since 2026-12-09). It is never exported and no RPC may use it: only the hsm_* calls derive
+// under it. A path that starts with 86' or 84' / 0' or 1' / 0' / 7000' is refused wherever a path comes from the host
+// (RPC parameters, PSBT keypaths) and by wallet_get_hdkey.
 #define RUBY_HSM_BRANCH 7000
 static inline bool ruby_is_hsm_reserved_path(const uint32_t* path, const size_t path_len)
 {
-    return path && path_len >= 4 && path[0] == harden(86) && (path[1] == harden(0) || path[1] == harden(1))
+    return path && path_len >= 4 && (path[0] == harden(86) || path[0] == harden(84)) && (path[1] == harden(0) || path[1] == harden(1))
         && path[2] == harden(0) && path[3] == harden(RUBY_HSM_BRANCH);
 }
 

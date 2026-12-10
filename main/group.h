@@ -1,7 +1,7 @@
 #ifndef GROUP_H_
 #define GROUP_H_
 
-// Ruby: registration of a DistributedCryptography Taproot group, so Ruby can recognise the group's own addresses
+// Ruby: registration of a DistributedCryptography group, so Ruby can recognise the group's own addresses
 // (above all the change of a group payment, which is then not shown for confirmation).
 //
 // A group address is defined by the group's extended public keys (one per participant and chain), the threshold k and
@@ -16,6 +16,10 @@
 //    tree and internal key (Advanced Delegated: the owner's; Advanced Multi Signature: KeyAgg of every signer), but
 //    each leaf is ONE key: <x-only KeyAgg(KeySort(the keys of the combination))> OP_CHECKSIG.
 //  - output key: the internal key tweaked with the merkle root (BIP341); the address is P2TR of it.
+// - the SegWit Delegated group (2026-12-09, app GroupType 35, NBitcoin SegWitMultiSigGroup with an owner): no tree, a
+//   P2WSH of the miniscript or_d(pk(owner),multi(k,members)) =
+//   <owner> CHECKSIG IFDUP NOTIF k <m1> ... <mn> n CHECKMULTISIG ENDIF, each key derived at i (compressed), the members
+//   in the same sorted order. Members: 2 to 16 (OP_16), any k (no combinations).
 // The same wallet is the standard descriptor tr(owner/*,{sortedmulti_a(k,...),...}) (Delegated) or
 // tr(musig(...)/*,{...}) (Multi Signature, BIP390), but the record is kept compact and the address is calculated
 // here: the generic descriptor code would repeat (and derive) every key once per leaf.
@@ -32,13 +36,14 @@
 #define GROUP_TYPE_MULTISIG 2
 #define GROUP_TYPE_MUSIG2_DELEGATED 3 // Advanced Delegated Multi Signature (MuSig2 leaves, owner key path)
 #define GROUP_TYPE_MUSIG2_MULTISIG 4 // Advanced Multi Signature (MuSig2 leaves, KeyAgg of every signer key path)
+#define GROUP_TYPE_SEGWIT_DELEGATED 5 // Delegated Multi Signature in P2WSH (or_d owner / CHECKMULTISIG members)
 
 #define GROUP_CHAIN_RECEIVING 0
 #define GROUP_CHAIN_CHANGE 1
 
 // Participants with keys in the scripts (the members of a Delegated group, every signer of a Multi Signature group)
-#define MAX_GROUP_SIGNERS 15
-// k-combinations of the signers = leaves of the tree (calculated for every address)
+#define MAX_GROUP_SIGNERS 16 // the SegWit Delegated limit (OP_16); the Taproot groups are bound by the leaves
+// k-combinations of the signers = leaves of the tree (calculated for every address; Taproot groups only)
 #define MAX_GROUP_LEAVES 2000 // = MaxCombinations of the DistributedCryptography library
 // Name shown on Ruby (the group's name in the app), without the terminating nul
 #define MAX_GROUP_LABEL_LEN 40
@@ -66,7 +71,7 @@ size_t group_num_leaves(size_t n, size_t k);
 // Sort the signers of each chain as the library does (by BIP32 serialization)
 void group_sort_signers(group_data_t* group);
 
-// The P2TR scriptPubKey (34 bytes) of the group address 'index' on 'chain'
+// The scriptPubKey (34 bytes: P2TR, or P2WSH for the SegWit group) of the group address 'index' on 'chain'
 bool group_get_script(const group_data_t* group, uint8_t chain, uint32_t index, uint8_t* script, size_t script_len);
 
 // The address string of the group address 'index' on 'chain' (free with wally_free_string)
@@ -92,5 +97,9 @@ const char* group_type_rpc_name(uint8_t type);
 // The group has an owner (Delegated, Advanced Delegated); its leaves are MuSig2 keys (the Advanced groups)
 bool group_type_has_owner(uint8_t type);
 bool group_type_is_musig2(uint8_t type);
+// The group's addresses are P2WSH (else P2TR)
+bool group_type_is_segwit(uint8_t type);
+// The type is valid and the number of signers / threshold fit it
+bool group_shape_valid(uint8_t type, size_t num_signers, size_t threshold);
 
 #endif /* GROUP_H_ */

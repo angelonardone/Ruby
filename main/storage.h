@@ -43,8 +43,8 @@ bool storage_erase(void);
 bool storage_get_stats(size_t* entries_used, size_t* entries_free);
 
 // Ruby: HSM generations per branch (hsm.h)
-bool storage_set_hsm_generations(uint32_t branch, const uint8_t* data, size_t len);
-bool storage_get_hsm_generations(uint32_t branch, uint8_t* data, size_t len, size_t* written);
+bool storage_set_hsm_generations(uint32_t purpose, uint32_t branch, const uint8_t* data, size_t len);
+bool storage_get_hsm_generations(uint32_t purpose, uint32_t branch, uint8_t* data, size_t len, size_t* written);
 
 // Ruby: NVS entries (32 bytes each) every registration must leave free, so the PIN counter can still be written
 #define STORAGE_RESERVED_FREE_ENTRIES 32

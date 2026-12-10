@@ -518,21 +518,29 @@ bool storage_get_encrypted_blob(uint8_t* encrypted, const size_t encrypted_len, 
     return read_blob(DEFAULT_NAMESPACE, BLOB_FIELD, encrypted, encrypted_len, written);
 }
 
-// Ruby: the HSM generations of the wallet (hsm.h), one blob per branch, erased with the wallet
-static const char* hsm_generations_field(const uint32_t branch)
+// Ruby: the HSM generations of the wallet (hsm.h), one blob per purpose and branch, erased with the wallet. The BIP86
+// ones keep the names they had before the BIP84 HSM existed (Ruby 1.0.2 - 1.0.4).
+static const char* hsm_generations_field(const uint32_t purpose, const uint32_t branch)
 {
-    return branch == 6000 ? "hsmgen6000" : branch == 7000 ? "hsmgen7000" : NULL;
+    if (purpose == 86) {
+        return branch == 6000 ? "hsmgen6000" : branch == 7000 ? "hsmgen7000" : NULL;
+    }
+    if (purpose == 84) {
+        return branch == 6000 ? "hsm84g6000" : branch == 7000 ? "hsm84g7000" : NULL;
+    }
+    return NULL;
 }
 
-bool storage_set_hsm_generations(const uint32_t branch, const uint8_t* data, const size_t len)
+bool storage_set_hsm_generations(const uint32_t purpose, const uint32_t branch, const uint8_t* data, const size_t len)
 {
-    const char* const field = hsm_generations_field(branch);
+    const char* const field = hsm_generations_field(purpose, branch);
     return field && data && len && store_blob(DEFAULT_NAMESPACE, field, data, len);
 }
 
-bool storage_get_hsm_generations(const uint32_t branch, uint8_t* data, const size_t len, size_t* written)
+bool storage_get_hsm_generations(
+    const uint32_t purpose, const uint32_t branch, uint8_t* data, const size_t len, size_t* written)
 {
-    const char* const field = hsm_generations_field(branch);
+    const char* const field = hsm_generations_field(purpose, branch);
     return field && data && written && read_blob(DEFAULT_NAMESPACE, field, data, len, written);
 }
 
@@ -541,6 +549,8 @@ bool storage_erase_encrypted_blob(void)
     // Ruby: the HSM generations belong to the wallet
     erase_key(DEFAULT_NAMESPACE, "hsmgen6000");
     erase_key(DEFAULT_NAMESPACE, "hsmgen7000");
+    erase_key(DEFAULT_NAMESPACE, "hsm84g6000");
+    erase_key(DEFAULT_NAMESPACE, "hsm84g7000");
 
     // Try to erase the counter
     erase_key(DEFAULT_NAMESPACE, PIN_COUNTER_FIELD);
