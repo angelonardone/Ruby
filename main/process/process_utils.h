@@ -76,6 +76,12 @@ bool jade_process_check_network(jade_process_t* process, CborValue* params, netw
 #define KEYCHAIN_UNLOCKED_BY_MESSAGE_SOURCE(process)                                                                   \
     (keychain_get() && keychain_get_userdata() == (uint8_t)process->ctx.source)
 
+// Do we have a keychain associated with a different 'source' than the
+// current message?
+#define KEYCHAIN_UNLOCKED_BY_OTHER_MESSAGE_SOURCE(process)                                                             \
+    (keychain_get() && keychain_get_userdata() != SOURCE_NONE                                                          \
+        && keychain_get_userdata() != (uint8_t)process->ctx.source)
+
 #define ASSERT_KEYCHAIN_UNLOCKED_BY_MESSAGE_SOURCE(process) JADE_ASSERT(KEYCHAIN_UNLOCKED_BY_MESSAGE_SOURCE(process))
 
 // For tracking input types
@@ -86,9 +92,6 @@ typedef enum {
     SCRIPT_FLAVOUR_OTHER,
     SCRIPT_FLAVOUR_MIXED
 } script_flavour_t;
-
-#define WARN_MSG_HIGH_FEES "Fee amount higher than spend amount!"
-#define WARN_MSG_MIXED_INPUTS "Your transaction inputs are of varying types."
 
 // Sanity check extended-data payload fields
 bool check_extended_data_fields(CborValue* params, const char* expected_origid, const char* expected_orig,

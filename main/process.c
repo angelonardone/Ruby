@@ -7,6 +7,7 @@
 #include "process/process_utils.h"
 #include "utils/cbor_rpc.h"
 #include "utils/malloc_ext.h"
+#include "utils/util.h"
 
 #include <esp_mac.h>
 #include <freertos/FreeRTOS.h>
@@ -14,8 +15,32 @@
 #include <freertos/semphr.h>
 #include <freertos/task.h>
 
-#include <ctype.h>
 #include <stdlib.h>
+
+// Interface names shared by the version-info RPC and UI screens
+static const char* get_interface_name_impl(const jade_msg_source_t source, const bool for_ui)
+{
+    switch (source) {
+    case SOURCE_INTERNAL:
+        return "QR";
+    case SOURCE_SERIAL:
+        return for_ui ? "USB" : "SERIAL";
+    case SOURCE_QEMU_TCP:
+        return "QEMU_TCP";
+    case SOURCE_BLE:
+        return "BLE";
+#ifdef CONFIG_LIBJADE
+    case SOURCE_LIBJADE:
+        return "LIBJADE";
+#endif
+    default:
+        return "NONE";
+    }
+}
+
+const char* get_interface_name(const jade_msg_source_t source) { return get_interface_name_impl(source, false); }
+
+const char* get_interface_ui_name(const jade_msg_source_t source) { return get_interface_name_impl(source, true); }
 
 static TaskHandle_t gui_handle = NULL;
 static RingbufHandle_t shared_in = NULL;
@@ -221,12 +246,12 @@ static void deduce_jade_id(void)
     jade_id[2] = 'b';
     jade_id[3] = 'y';
     jade_id[4] = ' ';
-    jade_id[5] = toupper((int)hexout[6]);
-    jade_id[6] = toupper((int)hexout[7]);
-    jade_id[7] = toupper((int)hexout[8]);
-    jade_id[8] = toupper((int)hexout[9]);
-    jade_id[9] = toupper((int)hexout[10]);
-    jade_id[10] = toupper((int)hexout[11]);
+    jade_id[5] = safe_toupper(hexout[6]);
+    jade_id[6] = safe_toupper(hexout[7]);
+    jade_id[7] = safe_toupper(hexout[8]);
+    jade_id[8] = safe_toupper(hexout[9]);
+    jade_id[9] = safe_toupper(hexout[10]);
+    jade_id[10] = safe_toupper(hexout[11]);
     jade_id[11] = '\0';
 
     JADE_WALLY_VERIFY(wally_free_string(hexout));
@@ -289,7 +314,6 @@ bool jade_process_init(TaskHandle_t** serial_h, TaskHandle_t** ble_h, TaskHandle
 
 #ifdef CONFIG_HEAP_TRACING
     const esp_err_t err = heap_trace_init_standalone(trace_record, HEAP_TRACING_NUM_RECORDS);
-    JADE_LOGW("Failed to initialise heap tracing");
     if (err != ESP_OK) {
         JADE_LOGW("Failed to initialise heap tracing");
     }
@@ -492,6 +516,7 @@ void jade_process_get_in_message(void* ctx, inbound_message_reader_fn_t reader, 
             if (reader) {
                 reader(ctx, (uint8_t*)item, item_size);
             }
+            wally_bzero(item, item_size);
             vRingbufferReturnItem(shared_in, item);
             return;
         }
@@ -585,6 +610,7 @@ bool jade_process_get_out_message(outbound_message_writer_fn_t writer, const jad
     if (writer) {
         res = writer((const uint8_t*)item, item_size, ctx);
     }
+    wally_bzero(item, item_size);
     vRingbufferReturnItem(ring, item);
 
     // FIXME: currently false signals that there isn't anything on the buffer

@@ -561,6 +561,9 @@ void ble_stop(void)
     xSemaphoreTake(ble_writer_shutdown_done, portMAX_DELAY);
     vTaskDelete(*p_ble_writer_handle);
     *p_ble_writer_handle = NULL;
+
+    wally_bzero(full_ble_data_in + 1, ble_read);
+    ble_read = 0;
 }
 
 bool ble_enabled(void) { return ble_is_enabled; }
@@ -599,8 +602,10 @@ static int ble_gap_event(struct ble_gap_event* event, void* arg)
             ble_print_conn_desc(&desc);
 
             // enable ble security
+            // NOTE: nimble defers this event until it has read the peer's version
+            // and features, so the peer may have already started pairing.
             rc = ble_gap_security_initiate(event->connect.conn_handle);
-            JADE_ASSERT(rc == 0);
+            JADE_ASSERT(rc == 0 || rc == BLE_HS_EALREADY);
         }
 
         if (event->connect.status != 0) {
@@ -610,6 +615,7 @@ static int ble_gap_event(struct ble_gap_event* event, void* arg)
 
     case BLE_GAP_EVENT_DISCONNECT:
         JADE_LOGI("disconnect; reason=%d ", event->disconnect.reason);
+        wally_bzero(full_ble_data_in + 1, ble_read);
         ble_read = 0;
         ble_print_conn_desc(&event->disconnect.conn);
         peer_conn_handle = 0;

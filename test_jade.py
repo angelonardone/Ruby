@@ -224,7 +224,7 @@ def check_mem_stats(jadeapi, startinfo, endinfo, has_psram, has_ble, strict, ret
         assert len(endinfo) == NUM_VALUES_VERINFO, \
             f'Unexpected version info values: {len(endinfo)}'
         return check_mem_stats(
-            jadeapi, startinfo, endinfotest_bad_params, has_psram, has_ble, strict,
+            jadeapi, startinfo, endinfo, has_psram, has_ble, strict,
             retry_count=retry_count + 1)
 
     assert not breaches, \
@@ -703,6 +703,7 @@ if __name__ == '__main__':
     # Remove PINs left over from previous test runs
     for f in glob.glob("./*.pin"):
         os.remove(f)
+    os.chmod('server_private_key.key', 0o600)
 
     try:
         info = get_jade_info()

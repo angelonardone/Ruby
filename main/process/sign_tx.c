@@ -176,6 +176,15 @@ static bool params_signing_outputs(jade_process_t* process, const CborValue* par
                     goto cleanup;
                 }
 
+                if (!wallet_is_expected_descriptor_child_num(pointer)) {
+                    JADE_LOGW("Unexpected output child: %" PRIu32, pointer);
+                    const int ret = snprintf(outinfo->message, sizeof(outinfo->message),
+                        "This wallet output has a non-standard child number (%" PRIu32
+                        "), so it may be difficult to find.  Proceed at your own risk.",
+                        pointer);
+                    JADE_ASSERT(ret > 0 && ret < sizeof(outinfo->message));
+                }
+
                 // Build a script pubkey for the passed parameters
                 if (!wallet_build_descriptor_script(network_id, descriptor_name, descriptor, branch, pointer, script,
                         sizeof(script), &script_len, &errmsg)) {
@@ -713,7 +722,7 @@ static void sign_tx_impl(jade_process_t* process)
     // User to agree fee amount
     // If user cancels we'll send the 'cancelled' error response for the last input message only
     if (!show_btc_fee_confirmation_activity(
-            network_id, tx, output_info, aggregate_inputs_scripts_flavour, input_amount, output_amount)) {
+            network_id, tx, output_info, aggregate_inputs_scripts_flavour, input_amount, output_amount, false)) {
         // If using ae-signatures, we need to load the message to send the error back on
         if (use_ae_signatures) {
             jade_process_load_in_message(process, true);

@@ -1,6 +1,7 @@
 #ifndef UTIL_H_
 #define UTIL_H_
 
+#include <ctype.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
@@ -16,6 +17,16 @@
 #define jmemcpy memcpy
 #define jmemset memset
 #endif
+
+static inline int safe_isalnum(int c) { return isalnum((unsigned char)c); }
+static inline int safe_isdigit(int c) { return isdigit((unsigned char)c); }
+static inline int safe_isgraph(int c) { return isgraph((unsigned char)c); }
+static inline int safe_isprint(int c) { return isprint((unsigned char)c); }
+static inline int safe_isspace(int c) { return isspace((unsigned char)c); }
+static inline int safe_isupper(int c) { return isupper((unsigned char)c); }
+static inline int safe_isxdigit(int c) { return isxdigit((unsigned char)c); }
+static inline int safe_tolower(int c) { return tolower((unsigned char)c); }
+static inline int safe_toupper(int c) { return toupper((unsigned char)c); }
 
 static inline uint16_t min_u16(uint16_t a, uint16_t b) { return a < b ? a : b; }
 
@@ -51,15 +62,6 @@ static inline void uint32_to_be(const uint32_t val, uint8_t* buffer)
     buffer[1] = (val >> 16) & 0xFF;
     buffer[2] = (val >> 8) & 0xFF;
     buffer[3] = val & 0xFF;
-}
-static inline void uint32_to_le(const uint32_t val, uint8_t* buffer)
-{
-    JADE_ASSERT(buffer);
-
-    buffer[0] = val & 0xFF;
-    buffer[1] = (val >> 8) & 0xFF;
-    buffer[2] = (val >> 16) & 0xFF;
-    buffer[3] = (val >> 24) & 0xFF;
 }
 
 static inline bool string_all(const char* s, int (*fntest)(int))

@@ -1002,6 +1002,53 @@ static bool psbt_update_outputs(const network_t network_id, struct wally_psbt* p
     return true;
 }
 
+// Return whether an input has a supported signing script
+static bool is_valid_input_signing_script(
+    const struct wally_psbt* psbt, const size_t index, const struct wally_tx_output* utxo, const uint32_t sig_type)
+{
+    JADE_ASSERT(psbt && index < psbt->num_inputs && utxo);
+
+    if (sig_type != WALLY_SIGTYPE_PRE_SW && sig_type != WALLY_SIGTYPE_SW_V0 && sig_type != WALLY_SIGTYPE_SW_V1) {
+        return false; // Unknown sig_type
+    }
+
+    size_t prevout_type = 0;
+    size_t redeem_len = 0;
+    if (wally_scriptpubkey_get_type(utxo->script, utxo->script_len, &prevout_type) != WALLY_OK
+        || wally_psbt_get_input_redeem_script_len(psbt, index, &redeem_len) != WALLY_OK
+        || (prevout_type == WALLY_SCRIPT_TYPE_P2SH && !redeem_len)) {
+        return false; // P2SH missing the corresponding redeem script
+    }
+
+    uint8_t script[WALLY_SCRIPTSIG_MAX_LEN];
+    size_t script_len = 0;
+    size_t scriptcode_len = 0;
+    if (wally_psbt_get_input_signing_script(psbt, index, script, sizeof(script), &script_len) != WALLY_OK
+        || script_len > sizeof(script)
+        || wally_psbt_get_input_scriptcode_len(psbt, index, script, script_len, &scriptcode_len) != WALLY_OK
+        || scriptcode_len > WALLY_SCRIPTSIG_MAX_LEN) {
+        return false; // Signing script or scriptcode too large
+    }
+
+    if (sig_type == WALLY_SIGTYPE_SW_V1 && prevout_type != WALLY_SCRIPT_TYPE_P2TR) {
+        return false; // Attempting to v1 sign a non-v1 input
+    }
+
+    size_t witness_len = 0;
+    size_t script_type = 0;
+    if (wally_psbt_get_input_witness_script_len(psbt, index, &witness_len) != WALLY_OK) {
+        return false; // Error fetching witness script length
+    }
+    if (witness_len) {
+        // Witness script is present
+        if (wally_scriptpubkey_get_type(script, script_len, &script_type) != WALLY_OK
+            || script_type != WALLY_SCRIPT_TYPE_P2WSH) {
+            return false; // scriptPubKey/redeem script is not P2WSH
+        }
+    }
+    return true;
+}
+
 // Deduce the network to try to sign with given a psbt.
 network_t network_from_psbt_type(struct wally_psbt* psbt)
 {
@@ -1010,6 +1057,38 @@ network_t network_from_psbt_type(struct wally_psbt* psbt)
         return NETWORK_BITCOIN_TESTNET;
     }
     return NETWORK_BITCOIN;
+}
+
+// Verify a btc transaction prevout.
+// TODO: Use wally to verify this when its validation functions are exposed.
+static bool is_valid_btc_prevout(
+    const struct wally_psbt_input* input, const struct wally_tx_input* tx_input, const char** errmsg)
+{
+    JADE_ASSERT(input && input->utxo && tx_input && errmsg);
+
+    uint8_t txhash[WALLY_TXHASH_LEN];
+    const int res = wally_tx_get_txid(input->utxo, txhash, sizeof(txhash));
+    if (res != WALLY_OK || sodium_memcmp(txhash, tx_input->txhash, sizeof(txhash)) != 0) {
+        *errmsg = "Input non-witness utxo cannot be verified against transaction input data";
+        return false;
+    }
+
+    if (input->utxo->num_outputs <= tx_input->index) {
+        *errmsg = "Input non-witness utxo missing corresponding output";
+        return false;
+    }
+
+    const struct wally_tx_output* const witness = input->witness_utxo;
+    if (witness) {
+        const struct wally_tx_output* const prevout = &input->utxo->outputs[tx_input->index];
+        if (witness->satoshi != prevout->satoshi || witness->script_len != prevout->script_len
+            || (prevout->script_len && sodium_memcmp(witness->script, prevout->script, prevout->script_len))) {
+            *errmsg = "Input witness utxo does not match non-witness utxo";
+            return false;
+        }
+    }
+
+    return true;
 }
 
 // Sign a psbt - the passed wally psbt struct is updated with any signatures.
@@ -1040,7 +1119,7 @@ static bool get_input_txhash(
 }
 
 int sign_psbt(jade_process_t* process, CborValue* params, const network_t network_id, struct wally_psbt* psbt,
-    const char** errmsg)
+    const bool is_qr, const char** errmsg)
 {
     JADE_ASSERT(psbt);
     JADE_INIT_OUT_PPTR(errmsg);
@@ -1077,8 +1156,9 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
     // Also, if we are signing this input, inspect the script type and any multisig info
     // For inputs we are signing, record the signature type
     uint8_t* const sig_types = JADE_CALLOC(psbt->num_inputs, sizeof(uint8_t));
-    uint64_t input_amount = 0;
+    uint64_t unverified_input_amount = 0, input_amount = 0;
     uint8_t signing_flags = 0;
+    bool signing_segwit_v0 = false;
     char wallet_name[NVS_KEY_NAME_MAX_SIZE] = { '\0' };
     multisig_data_t* multisig_data = NULL;
     descriptor_data_t* descriptor = NULL;
@@ -1094,7 +1174,6 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
         struct wally_psbt_input* input = &psbt->inputs[index];
 
         // Get the utxo being spent
-        // FIXME: for btc only accept 'non-witness utxo' ?
         const struct wally_tx_output* utxo = NULL;
         if (wally_psbt_get_input_best_utxo(psbt, index, &utxo) != WALLY_OK || !utxo) {
             *errmsg = "Input utxo missing";
@@ -1102,14 +1181,30 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
             goto cleanup;
         }
         // Collect input total for fee calculation
-        if (!checked_add_uint64(input_amount, utxo->satoshi, &input_amount)) {
+        if (!utxo->satoshi) {
+            *errmsg = "input amounts must be non-zero";
+            retval = CBOR_RPC_BAD_PARAMETERS;
+            goto cleanup;
+        }
+        uint64_t* amt = &input_amount;
+        if (!input->utxo && psbt->num_inputs != 1) {
+            // Treat witness-only amounts as unverified in txs that
+            // may be vulnerable to the segwit fee attack.
+            amt = &unverified_input_amount;
+        }
+        if (!checked_add_uint64(*amt, utxo->satoshi, amt)) {
             *errmsg = "Total input amounts exceed maximum";
             retval = CBOR_RPC_BAD_PARAMETERS;
             goto cleanup;
         }
 
         if (!key_iter_input_begin_public(psbt, index, &iter)) {
-            // Our key not present: we are not signing this input
+            // Our key not present: we are not signing this input.
+            // Fox BTC, validate the input's prevout, as it contributes to the fee
+            if (input->utxo && !is_valid_btc_prevout(input, &tx->inputs[index], errmsg)) {
+                retval = CBOR_RPC_BAD_PARAMETERS; // Invalid prevout
+                goto cleanup;
+            }
             continue;
         }
 
@@ -1117,8 +1212,18 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
         JADE_LOGD("Key %u belongs to this signer, so we will need to sign input %u", iter.key_index, index);
 
         uint32_t sig_type;
-        JADE_WALLY_VERIFY(wally_psbt_get_input_signature_type(psbt, index, &sig_type));
-        JADE_ASSERT(sig_type);
+        if (wally_psbt_get_input_signature_type(psbt, index, &sig_type) != WALLY_OK) {
+            *errmsg = "Failed to determine input signature type";
+            retval = CBOR_RPC_BAD_PARAMETERS;
+            goto cleanup;
+        }
+        signing_segwit_v0 |= sig_type == WALLY_SIGTYPE_SW_V0;
+
+        if (!is_valid_input_signing_script(psbt, index, utxo, sig_type)) {
+            *errmsg = "Unsupported or invalid input script";
+            retval = CBOR_RPC_BAD_PARAMETERS;
+            goto cleanup;
+        }
         sig_types[index] = (uint8_t)sig_type; // Sufficient
 
         // Ruby: a Taproot group input (script path, or key path with a merkle root): validated by the key iterator
@@ -1151,7 +1256,11 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
         if (utxo->script && utxo->script_len) {
             bool is_p2tr = false;
             const script_flavour_t script_flavour = get_script_flavour(utxo->script, utxo->script_len, &is_p2tr);
-            JADE_ASSERT(is_p2tr == (sig_type == WALLY_SIGTYPE_SW_V1));
+            if (is_p2tr != (sig_type == WALLY_SIGTYPE_SW_V1)) {
+                *errmsg = "Unsupported or invalid input script";
+                retval = CBOR_RPC_BAD_PARAMETERS;
+                goto cleanup;
+            }
             update_aggregate_scripts_flavour(script_flavour, &aggregate_inputs_scripts_flavour);
         }
 
@@ -1281,11 +1390,28 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
         retval = CBOR_RPC_BAD_PARAMETERS;
         goto cleanup;
     }
-    if (output_amount > input_amount) {
+    uint64_t total_input_amount = 0;
+    if (!checked_add_uint64(unverified_input_amount, input_amount, &total_input_amount)) {
+        *errmsg = "Total input amounts exceed maximum";
+        retval = CBOR_RPC_BAD_PARAMETERS;
+        goto cleanup;
+    }
+    if (unverified_input_amount && !signing_segwit_v0) {
+        // Not signing segwit v0 inputs - not vulnerable to segwit fee attack.
+        // Treat unverified inputs as verified, since any sigs generated
+        // for them are invalid in any other tx.
+        unverified_input_amount = 0;
+        input_amount = total_input_amount;
+    }
+    if (output_amount > total_input_amount) {
         *errmsg = "Total input amounts less than total output amounts";
         retval = CBOR_RPC_BAD_PARAMETERS;
         goto cleanup;
     }
+    // Ruby: a SegWit v0 payment whose coins came without their previous transactions: the fee shown is only the part
+    // of it Ruby can verify (Jade's segwit fee attack warning). The DistributedCryptography app sends the previous
+    // transactions, so this is seen only with other hosts or a PSBT too large to carry them.
+    const bool have_unverified_inputs = unverified_input_amount != 0;
 
     // Ruby: the signature hash of every input signed with a single signature (not MuSig2, not script path) is
     // computed now, before any screen: an input whose hash can not be made (eg. a malformed coin script) is refused
@@ -1309,7 +1435,8 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
         // Ruby: fee options of a group payment (see fee_options_approval)
         uint8_t txid[WALLY_TXHASH_LEN];
         uint8_t spend_hash[SHA256_LEN];
-        const uint64_t fee = input_amount - output_amount;
+        // the fee the transaction claims (every input): the fee options are compared with it
+        const uint64_t fee = total_input_amount - output_amount;
         JADE_WALLY_VERIFY(wally_tx_get_txid(tx, txid, sizeof(txid)));
         if (!hash_spend_outputs(tx, output_info, spend_hash, sizeof(spend_hash))) {
             *errmsg = "Failed to hash the outputs";
@@ -1343,8 +1470,8 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
 
             const bool accepted = num_options
                 ? show_btc_fee_options_confirmation_activity(network_id, fees, num_options + 1)
-                : show_btc_fee_confirmation_activity(
-                      network_id, tx, output_info, aggregate_inputs_scripts_flavour, input_amount, output_amount);
+                : show_btc_fee_confirmation_activity(network_id, tx, output_info, aggregate_inputs_scripts_flavour,
+                      input_amount, output_amount, have_unverified_inputs);
             if (!accepted) {
                 fee_options_approval.count = 0;
                 *errmsg = "User declined to sign psbt";
@@ -1352,6 +1479,17 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
                 goto cleanup;
             }
             JADE_LOGD("User accepted fee");
+
+            if (have_unverified_inputs && !is_qr) {
+                const char* fee_msg[] = { "Fee may be higher", "than shown.", "Sign anyway?" };
+                if (!await_yesno_activity(
+                        "Sign Transaction", fee_msg, 3, false, "distributedcryptography.com/ruby/inputs")) {
+                    fee_options_approval.count = 0;
+                    *errmsg = "User declined to sign psbt";
+                    retval = CBOR_RPC_USER_CANCELLED;
+                    goto cleanup;
+                }
+            }
 
             // Keep the approval of the other fee options (replaces any older one)
             fee_options_approval.count = num_options;
@@ -1574,7 +1712,8 @@ void sign_psbt_process(void* process_ptr)
 
     // Sign the psbt - parameter updated with any signatures
     const char* errmsg = NULL;
-    const int errcode = sign_psbt(process, &params, network_id, psbt, &errmsg);
+    const bool is_qr = false;
+    const int errcode = sign_psbt(process, &params, network_id, psbt, is_qr, &errmsg);
     if (errcode) {
         jade_process_reject_message(process, errcode, errmsg);
         goto cleanup;

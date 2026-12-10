@@ -10,7 +10,10 @@
 #include "../ui/sign_tx.h"
 #include "../utils/address.h"
 #include "../utils/event.h"
+#include "../utils/malloc_ext.h"
 #include "../utils/util.h"
+
+void await_qr_help_activity(const char* url);
 
 // from confirm_address
 gui_activity_t* make_display_address_activities(const char* title, bool show_one_screen_tick, const char* address,
@@ -75,23 +78,46 @@ static uint32_t displayable_outputs(
     return nDisplayable > 0 ? nDisplayable : (uint32_t)tx->num_outputs;
 }
 
+static char* join_warnings(const char** warnings)
+{
+    size_t n = 0;
+    for (size_t i = 0; warnings[i]; ++i) {
+        n += strlen(warnings[i]) + 3;
+    }
+    char *ret = JADE_MALLOC(n + 1), *out = ret;
+    *out = '\0';
+    for (size_t i = 0; warnings[i]; ++i) {
+        n = strlen(warnings[i]);
+        memcpy(out, warnings[i], n);
+        out += n;
+        *out++ = ',';
+        *out++ = ' ';
+        *out = '\0';
+    }
+    if (out != ret) {
+        out[-2] = '\0';
+    }
+    return ret;
+}
+
+
 static gui_activity_t* make_input_output_activities(const char* title, const bool is_wallet_output,
-    const bool is_address, const char* address_label, const char* amount, const char* ticker, const char* warning_msg,
+    const bool is_address, const char* address_label, const char* amount, const char* ticker, const char** warnings,
     gui_activity_t** acttickeramt, gui_activity_t** actaddr1, gui_activity_t** actaddr2, gui_activity_t** actwarning)
 {
     JADE_ASSERT(title);
     JADE_ASSERT(address_label);
     JADE_ASSERT(amount);
     JADE_ASSERT(ticker);
-    // warning_msg is optional
+    JADE_ASSERT(warnings);
     JADE_INIT_OUT_PPTR(acttickeramt);
     JADE_INIT_OUT_PPTR(actaddr1);
     JADE_INIT_OUT_PPTR(actaddr2);
     JADE_INIT_OUT_PPTR(actwarning);
 
     char display_str[128];
-    const bool show_help_btn = false;
-    gui_view_node_t* node;
+    const bool show_help = false;
+    gui_view_node_t* ticker_node;
 
     // First row, address
     gui_view_node_t* splitaddr;
@@ -130,22 +156,24 @@ static gui_activity_t* make_input_output_activities(const char* title, const boo
     gui_set_align(amountvalue, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(amountvalue, splitamount);
 
-    gui_make_text(&node, ticker, TFT_WHITE);
-    gui_set_align(node, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
-    gui_set_parent(node, splitamount);
+    gui_make_text(&ticker_node, ticker, TFT_WHITE);
+    gui_set_align(ticker_node, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
+    gui_set_parent(ticker_node, splitamount);
 
     int ret = snprintf(display_str, sizeof(display_str), "%s\n%s", amount, ticker);
     JADE_ASSERT(ret > 0 && ret < sizeof(display_str));
 
-    *acttickeramt = make_show_single_value_activity("Amount", display_str, show_help_btn);
+    *acttickeramt = make_show_single_value_activity("Amount", display_str, show_help);
 
     // Fourth row, warning (third row is the verified-wallet-output note)
     gui_view_node_t* warning = NULL;
-    if (warning_msg) {
+    if (warnings[0]) {
+        char* warning_msg = join_warnings(warnings);
         gui_make_text(&warning, warning_msg, TFT_WHITE);
         gui_set_align(warning, GUI_ALIGN_LEFT, GUI_ALIGN_MIDDLE);
 
-        *actwarning = make_show_single_value_activity("Warning", warning_msg, show_help_btn);
+        *actwarning = make_show_single_value_activity("Warning", warning_msg, show_help);
+        free(warning_msg);
     }
 
     // Buttons - Cancel and Next
@@ -172,6 +200,7 @@ static gui_activity_t* make_input_output_activities(const char* title, const boo
 
     // NOTE: can only set scrolling *after* gui tree created
     gui_set_text_scroll_selected(amountvalue, true, TFT_BLACK, gui_get_highlight_color());
+    gui_set_text_scroll_selected(ticker_node, true, TFT_BLACK, gui_get_highlight_color());
     gui_set_text_scroll_selected(addr, true, TFT_BLACK, gui_get_highlight_color());
     if (warning) {
         gui_set_text_scroll_selected(warning, true, TFT_BLACK, gui_get_highlight_color());
@@ -189,20 +218,20 @@ static gui_activity_t* make_input_output_activities(const char* title, const boo
 // It is not valid to call this with both an address and a label string (but must have one).
 
 static bool show_input_output_activity(const char* title, const bool is_wallet_output, const bool is_address,
-    const char* address_label, const char* amount, const char* ticker, const char* warning_msg)
+    const char* address_label, const char* amount, const char* ticker, const char** warnings)
 {
     JADE_ASSERT(title);
     JADE_ASSERT(address_label);
     JADE_ASSERT(amount);
     JADE_ASSERT(ticker);
-    // warning_msg is optional
+    JADE_ASSERT(warnings);
 
     gui_activity_t* act_tickeramt = NULL;
     gui_activity_t* act_addr1 = NULL;
     gui_activity_t* act_addr2 = NULL;
     gui_activity_t* act_warning = NULL;
     gui_activity_t* act_summary = make_input_output_activities(title, is_wallet_output, is_address, address_label,
-        amount, ticker, warning_msg, &act_tickeramt, &act_addr1, &act_addr2, &act_warning);
+        amount, ticker, warnings, &act_tickeramt, &act_addr1, &act_addr2, &act_warning);
     gui_activity_t* act = act_summary;
 
     while (true) {
@@ -292,11 +321,14 @@ bool show_btc_transaction_outputs_activity(
         const bool is_address = true;
 
         // Show output info
-        const char* msg = (output_info && strlen(output_info[i].message) > 0) ? output_info[i].message : NULL;
+        const char* warnings[2] = { NULL, NULL };
+        if (output_info && strlen(output_info[i].message) > 0) {
+            warnings[0] = output_info[i].message;
+        }
         CI_SHOWN("output %u %s %s%s%s%s", (unsigned)i, address, amount, is_wallet_output ? " verified" : "",
-            msg ? " warning=" : "", msg ? msg : "");
+            warnings[0] ? " warning=" : "", warnings[0] ? warnings[0] : "");
         if (!show_input_output_activity(
-                title, is_wallet_output, is_address, address, amount, TICKER_BTC, msg)) {
+                title, is_wallet_output, is_address, address, amount, TICKER_BTC, warnings)) {
             // User pressed 'cancel'
             return false;
         }
@@ -310,7 +342,7 @@ bool show_btc_transaction_outputs_activity(
 
 // Screens to confirm the fee / signing the tx
 static gui_activity_t* make_final_confirmation_activities(const char* title, const char* feeamount, const char* ticker,
-    const char* warning_msg, gui_activity_t** actfeeamt, gui_activity_t** actwarning)
+    const char** warnings, gui_activity_t** actfeeamt, gui_activity_t** actwarning)
 {
     JADE_ASSERT(title);
     JADE_ASSERT(feeamount);
@@ -319,20 +351,28 @@ static gui_activity_t* make_final_confirmation_activities(const char* title, con
     JADE_INIT_OUT_PPTR(actfeeamt);
     JADE_INIT_OUT_PPTR(actwarning);
 
-    char display_str[128];
-    const bool show_help_btn = false;
+    char display_str[160];
     gui_view_node_t* node;
 
     // First row, fee amount + ticker
     gui_view_node_t* splitfee;
-    gui_make_hsplit(&splitfee, GUI_SPLIT_RELATIVE, 3, 18, 52, 30);
+    const bool is_btc = strcmp(ticker, TICKER_BTC) == 0;
+    gui_make_hsplit(&splitfee, GUI_SPLIT_RELATIVE, 3, 18, is_btc ? 60 : 52, is_btc ? 22 : 30);
 
     gui_make_text(&node, "Fee:", TFT_WHITE);
     gui_set_align(node, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(node, splitfee);
 
+    color_t fee_color = TFT_WHITE;
+    size_t num_warnings = 0;
+    for (/* no-op */; warnings[num_warnings]; ++num_warnings) {
+        if (!strcmp(warnings[num_warnings], WARN_FEE_NOT_FINAL)) {
+            fee_color = TFT_RED; // Highligh non-final fees
+        }
+    }
     gui_view_node_t* amountvalue;
-    gui_make_text(&amountvalue, feeamount, TFT_WHITE);
+    gui_make_text(&amountvalue, feeamount, fee_color);
+
     gui_set_align(amountvalue, GUI_ALIGN_CENTER, GUI_ALIGN_MIDDLE);
     gui_set_parent(amountvalue, splitfee);
 
@@ -343,15 +383,22 @@ static gui_activity_t* make_final_confirmation_activities(const char* title, con
     int ret = snprintf(display_str, sizeof(display_str), "%s\n%s", feeamount, ticker);
     JADE_ASSERT(ret > 0 && ret < sizeof(display_str));
 
-    *actfeeamt = make_show_single_value_activity("Fee Amount", display_str, show_help_btn);
+    const bool show_help = num_warnings != 0;
+    *actfeeamt = make_show_single_value_activity("Fee Amount", display_str, show_help);
 
     // Second row, warning
     gui_view_node_t* warning = NULL;
-    if (warning_msg) {
+    if (num_warnings) {
+        char* warning_msg = join_warnings(warnings);
         gui_make_text(&warning, warning_msg, TFT_WHITE);
+        free(warning_msg);
         gui_set_align(warning, GUI_ALIGN_LEFT, GUI_ALIGN_MIDDLE);
 
-        *actwarning = make_show_single_value_activity("Warning", warning_msg, show_help_btn);
+        btn_data_t warning_hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_BACK },
+            { .txt = "?", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SIGNTX_WARNING_HELP } };
+
+        const char* warn_title = num_warnings == 1 ? "Warning" : "Warnings";
+        *actwarning = make_show_message_activity(warnings, num_warnings, warn_title, warning_hdrbtns, 2, NULL, 0);
     }
 
     // Buttons - Cancel and Confirm
@@ -375,18 +422,18 @@ static gui_activity_t* make_final_confirmation_activities(const char* title, con
 }
 
 static bool show_final_confirmation_activity(
-    const char* title, const char* feeamount, const char* ticker, const char* warning_msg)
+    const char* title, const char* feeamount, const char* ticker, const char** warnings)
 {
     JADE_ASSERT(title);
     JADE_ASSERT(feeamount);
     JADE_ASSERT(ticker);
-    // warning_msg is optional
+    JADE_ASSERT(warnings);
 
     // final confirmation screen
     gui_activity_t* act_feeamt = NULL;
     gui_activity_t* act_warning = NULL;
     gui_activity_t* const act_summary
-        = make_final_confirmation_activities(title, feeamount, ticker, warning_msg, &act_feeamt, &act_warning);
+        = make_final_confirmation_activities(title, feeamount, ticker, warnings, &act_feeamt, &act_warning);
     gui_activity_t* act = act_summary;
 
     while (true) {
@@ -406,6 +453,14 @@ static bool show_final_confirmation_activity(
             act = act_warning;
             break;
 
+        case BTN_SIGNTX_WARNING_HELP:
+            await_qr_help_activity("distributedcryptography.com/ruby/signtx");
+            break;
+
+        case BTN_HELP:
+            await_qr_help_activity("distributedcryptography.com/ruby/fees");
+            break;
+
         case BTN_SIGNTX_REJECT:
             return false;
 
@@ -415,16 +470,21 @@ static bool show_final_confirmation_activity(
     }
 }
 
-bool show_btc_final_confirmation_activity(const network_t network_id, const uint64_t fee, const char* warning_msg)
+bool show_btc_final_confirmation_activity(
+    const network_t network_id, const uint64_t fee, const char** warnings, const bool have_unverified_inputs)
 {
     JADE_ASSERT(network_id != NETWORK_NONE);
+    JADE_ASSERT(warnings && (!have_unverified_inputs || warnings[0]));
 
-    char feeamount[32];
-    const int ret = snprintf(feeamount, sizeof(feeamount), "%.08f", 1.0 * fee / 1e8);
+    const char* suffix = have_unverified_inputs ? "+" : "";
+    char feeamount[33];
+    const int ret = snprintf(feeamount, sizeof(feeamount), "%.08f%s", 1.0 * fee / 1e8, suffix);
     JADE_ASSERT(ret > 0 && ret < sizeof(feeamount));
 
-    CI_SHOWN("fee %s%s%s", feeamount, warning_msg ? " warning=" : "", warning_msg ? warning_msg : "");
-    return show_final_confirmation_activity("Send Transaction", feeamount, TICKER_BTC, warning_msg);
+    char* const joined = join_warnings(warnings);
+    CI_SHOWN("fee %s%s%s", feeamount, *joined ? " warning=" : "", joined);
+    free(joined);
+    return show_final_confirmation_activity("Sign Transaction", feeamount, TICKER_BTC, warnings);
 }
 
 // Ruby: a group payment signed at several fees (the last signer of the group chooses which one is sent).

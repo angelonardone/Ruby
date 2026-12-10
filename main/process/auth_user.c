@@ -11,6 +11,7 @@
 #include "../utils/network.h"
 
 #include <sodium/utils.h>
+#include <strings.h>
 
 #include "process_utils.h"
 
@@ -110,6 +111,18 @@ static void check_wallet_erase_pin(jade_process_t* process, const uint8_t* pin_e
     }
 }
 
+// Build a PIN-screen title naming the requesting interface, eg. "Unlock Jade (USB)"
+static void make_pin_title(const jade_msg_source_t source, const char* base_title, char* title, const size_t title_len)
+{
+    JADE_ASSERT(base_title);
+    JADE_ASSERT(title && title_len);
+
+    const char* const source_name = source == SOURCE_NONE ? NULL : get_interface_ui_name(source);
+    const int ret = source_name ? snprintf(title, title_len, "%s (%s)", base_title, source_name)
+                                : snprintf(title, title_len, "%s", base_title);
+    JADE_ASSERT(ret > 0 && (size_t)ret < title_len);
+}
+
 static bool get_pin_get_aeskey(jade_process_t* process, const char* title, uint8_t* pin, const size_t pin_len,
     uint8_t* aeskey, const size_t aes_len)
 {
@@ -203,7 +216,9 @@ static bool set_pin_get_aeskey(jade_process_t* process, const char* title, uint8
 
         // this is the first pin, copy it and clear screen fields and have the user confirm
         memcpy(pin, digit_entry.digit, sizeof(digit_entry.digit));
-        reset_digit_entry(&digit_entry, "Confirm PIN");
+        char confirm_pin_title[40]; // sufficient
+        make_pin_title(process->ctx.source, "Confirm PIN", confirm_pin_title, sizeof(confirm_pin_title));
+        reset_digit_entry(&digit_entry, confirm_pin_title);
 
 #ifndef CONFIG_DEBUG_UNATTENDED_CI
         if (!run_digit_entry_loop(&digit_entry)) {
@@ -262,7 +277,9 @@ static bool get_pin_load_keys(jade_process_t* process, const bool suppress_pin_c
 
     // Do the pinserver 'getpin' process
     const char* unlock_pin_msg = suppress_pin_change_confirmation ? "Enter Current PIN" : "Unlock Ruby";
-    if (!get_pin_get_aeskey(process, unlock_pin_msg, pin, sizeof(pin), aeskey, sizeof(aeskey))) {
+    char unlock_pin_title[40]; // sufficient
+    make_pin_title(process->ctx.source, unlock_pin_msg, unlock_pin_title, sizeof(unlock_pin_title));
+    if (!get_pin_get_aeskey(process, unlock_pin_title, pin, sizeof(pin), aeskey, sizeof(aeskey))) {
         // User abandoned entering PIN, or some sort of server or networking/connection error
         // NOTE: reply message will have already been sent
         goto cleanup;
@@ -315,7 +332,9 @@ static bool get_pin_load_keys(jade_process_t* process, const bool suppress_pin_c
     if (change_pin_requested) {
         const char* question[] = { "Do you want to", "change your PIN?" };
         if (suppress_pin_change_confirmation || await_yesno_activity("Change PIN", question, 2, true, NULL)) {
-            if (set_pin_get_aeskey(process, "Enter New PIN", pin, sizeof(pin), aeskey_new, sizeof(aeskey_new))) {
+            char new_pin_title[40]; // sufficient
+            make_pin_title(process->ctx.source, "Enter New PIN", new_pin_title, sizeof(new_pin_title));
+            if (set_pin_get_aeskey(process, new_pin_title, pin, sizeof(pin), aeskey_new, sizeof(aeskey_new))) {
                 JADE_LOGI("PIN changed on server");
                 if (keychain_reencrypt(aeskey, sizeof(aeskey), aeskey_new, sizeof(aeskey_new))) {
                     await_message("PIN changed");
@@ -363,7 +382,9 @@ static bool set_pin_save_keys(jade_process_t* process)
 #endif
 
     // Do the pinserver 'setpin' process
-    if (!set_pin_get_aeskey(process, "Enter New PIN", pin, sizeof(pin), aeskey, sizeof(aeskey))) {
+    char new_pin_title[40]; // sufficient
+    make_pin_title(process->ctx.source, "Enter New PIN", new_pin_title, sizeof(new_pin_title));
+    if (!set_pin_get_aeskey(process, new_pin_title, pin, sizeof(pin), aeskey, sizeof(aeskey))) {
         // User abandoned entering PIN, or some sort of server or networking/connection error
         // NOTE: reply message will have already been sent
         goto cleanup;
@@ -403,6 +424,16 @@ void auth_user_process(void* process_ptr)
 
     ASSERT_CURRENT_MESSAGE(process, "auth_user");
     GET_MSG_PARAMS(process);
+
+    if (KEYCHAIN_UNLOCKED_BY_OTHER_MESSAGE_SOURCE(process)) {
+        // Reject the message as hw unlocked on other source
+        const char* errmsg = keychain_has_temporary()
+            ? "Cannot process message - temporary wallet associated with different connection"
+            : "Cannot process message - wallet associated with different connection";
+        jade_process_reject_message(process, CBOR_RPC_HW_LOCKED, errmsg);
+        goto cleanup;
+    }
+
     CHECK_NETWORK_CONSISTENT(process);
 
     // Can optionally include epoch time to set internal clock
@@ -429,6 +460,8 @@ void auth_user_process(void* process_ptr)
     //    - prompt for PIN to secure/encrypt the keys
     // 5. Uninitialised - has no persisted/encrypted keys and no keys in memory
     //    - prompt for mnemonic setup, then onto PIN to secure keys
+    // NOTE: a wallet (temporary or not) already unlocked by a *different* source
+    // is rejected above, So the branches below only see this source or NONE.
     bool rslt = false;
     if (keychain_has_temporary()) {
         JADE_LOGI("using temporary keychain already present - skipping PIN step");
@@ -438,19 +471,15 @@ void auth_user_process(void* process_ptr)
             JADE_LOGI("temporary keychain already unlocked by this message-source");
             jade_process_reply_to_message_ok(process);
             rslt = true;
-        } else if (keychain_get_userdata() == SOURCE_NONE) {
+        } else {
             // First use of this temporary wallet
             // Re-set the (same) keychain in order to confirm the 'source'
             // (ie interface) which we will accept receiving messages from.
+            JADE_ASSERT(keychain_get_userdata() == SOURCE_NONE);
             JADE_LOGI("First use of temporary keychain, associating with this message-source");
             keychain_set(keychain_get(), process->ctx.source, true);
             jade_process_reply_to_message_ok(process);
             rslt = true;
-        } else {
-            // Reject the message as hw locked
-            JADE_LOGI("Trying to reuse temporary keychain with different message-source");
-            jade_process_reject_message(process, CBOR_RPC_HW_LOCKED,
-                "Cannot process message - temporary wallet associated with different connection");
         }
     } else if (keychain_has_pin()) {
         // Jade is initialised with persisted wallet - if required use PIN to unlock
@@ -459,6 +488,7 @@ void auth_user_process(void* process_ptr)
             jade_process_reply_to_message_ok(process);
             rslt = true;
         } else {
+            JADE_ASSERT(!keychain_get() || keychain_get_userdata() == SOURCE_NONE);
             JADE_LOGI("keychain locked for this source, requesting pin");
             if (keychain_get()) {
                 keychain_clear();

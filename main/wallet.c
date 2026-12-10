@@ -307,9 +307,13 @@ bool wallet_derive_pubkey(const uint8_t* serialised_key, const size_t key_len, c
             return false;
         }
 
-        // Apply any additional path
+        // Apply the additional path
         flags |= BIP32_FLAG_KEY_PUBLIC;
-        JADE_WALLY_VERIFY(bip32_key_from_parent_path(&root, path, path_len, flags, hdkey));
+        if (bip32_key_from_parent_path(&root, path, path_len, flags, hdkey) != WALLY_OK) {
+            JADE_LOGE("Failed to derive key");
+            SENSITIVE_POP(&root);
+            return false;
+        }
         SENSITIVE_POP(&root);
     } else {
         // De-serialise the key directly into the output
@@ -447,6 +451,8 @@ bool wallet_is_expected_singlesig_path(const network_t network_id, const script_
     // Looks good
     return true;
 }
+
+bool wallet_is_expected_descriptor_child_num(const uint32_t child_num) { return child_num < MAX_PATH_PTR; }
 
 bool wallet_is_expected_multisig_path(
     const size_t cosigner_index, const bool is_change, const uint32_t* path, size_t path_len)

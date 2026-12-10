@@ -18,32 +18,10 @@
 #include <esp_mac.h>
 #include <esp_ota_ops.h>
 
-#include <ctype.h>
-
 // The chip-info, mac-id, and running firmware-info, loaded at startup in main.c
 extern esp_app_desc_t running_app_info;
 extern esp_chip_info_t chip_info;
 extern uint8_t macid[6];
-
-static const char* get_interface_name(const jade_msg_source_t source)
-{
-    switch (source) {
-    case SOURCE_INTERNAL:
-        return "QR";
-    case SOURCE_SERIAL:
-        return "SERIAL";
-    case SOURCE_QEMU_TCP:
-        return "QEMU_TCP";
-    case SOURCE_BLE:
-        return "BLE";
-#ifdef CONFIG_LIBJADE
-    case SOURCE_LIBJADE:
-        return "LIBJADE";
-#endif
-    default:
-        return "NONE";
-    }
-}
 
 void build_version_info_reply(const void* ctx, CborEncoder* container)
 {
@@ -86,7 +64,7 @@ void build_version_info_reply(const void* ctx, CborEncoder* container)
     JADE_WALLY_VERIFY(wally_free_string(hexstr));
 
     JADE_WALLY_VERIFY(wally_hex_from_bytes(macid, 6, &hexstr));
-    map_string(hexstr, toupper);
+    map_string(hexstr, safe_toupper);
     add_string_to_map(&map_encoder, "EFUSEMAC", hexstr);
     JADE_WALLY_VERIFY(wally_free_string(hexstr));
 
