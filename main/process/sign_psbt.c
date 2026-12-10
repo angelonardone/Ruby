@@ -1515,6 +1515,7 @@ int sign_psbt(jade_process_t* process, CborValue* params, const network_t networ
             JADE_LOGD("User accepted fee");
 
             if (have_unverified_inputs && !is_qr) {
+                JADE_LOGI("Unverified inputs: asking 'Fee may be higher than shown'");
                 const char* fee_msg[] = { "Fee may be higher", "than shown.", "Sign anyway?" };
                 if (!await_yesno_activity(
                         "Sign Transaction", fee_msg, 3, false, "distributedcryptography.com/ruby/inputs")) {
