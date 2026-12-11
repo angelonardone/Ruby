@@ -349,6 +349,9 @@ static bool musig_key_agg(const uint8_t (*compressed)[EC_PUBLIC_KEY_LEN], const 
 
 // The SegWit Delegated group (group.h): P2WSH of <owner> CHECKSIG IFDUP NOTIF k <members> n CHECKMULTISIG ENDIF
 #define SEGWIT_WITNESS_SCRIPT_MAX_LEN (1 + EC_PUBLIC_KEY_LEN + 3 + 1 + MAX_GROUP_SIGNERS * (1 + EC_PUBLIC_KEY_LEN) + 3)
+_Static_assert(SEGWIT_WITNESS_SCRIPT_MAX_LEN == GROUP_SEGWIT_SCRIPT_LEN(MAX_GROUP_SIGNERS), "segwit script length");
+_Static_assert(GROUP_SEGWIT_SCRIPT_LEN(GROUP_SEGWIT_MAX_SIGNABLE_SIGNERS) <= WALLY_SCRIPTSIG_MAX_LEN, "14 members fit 520");
+_Static_assert(GROUP_SEGWIT_SCRIPT_LEN(GROUP_SEGWIT_MAX_SIGNABLE_SIGNERS + 1) > WALLY_SCRIPTSIG_MAX_LEN, "15 members do not");
 
 static bool group_get_segwit_script(
     const group_data_t* group, const uint8_t chain, const uint32_t index, uint8_t* script, const size_t script_len)

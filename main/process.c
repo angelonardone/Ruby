@@ -26,7 +26,9 @@ static const char* get_interface_name_impl(const jade_msg_source_t source, const
     case SOURCE_SERIAL:
         return for_ui ? "USB" : "SERIAL";
     case SOURCE_QEMU_TCP:
-        return "QEMU_TCP";
+        // Ruby: the emulator's TCP stands for the board's USB connection, so its screens ("Unlock Ruby (USB)") are the
+        // board's (the documentation's pictures come from the emulator); get_version_info keeps "QEMU_TCP"
+        return for_ui ? "USB" : "QEMU_TCP";
     case SOURCE_BLE:
         return "BLE";
 #ifdef CONFIG_LIBJADE

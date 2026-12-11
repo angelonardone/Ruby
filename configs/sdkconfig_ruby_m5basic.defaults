@@ -1,6 +1,8 @@
 # Ruby: M5Stack Basic Core v2.7 (the reference hardware) - configs/sdkconfig_display_m5blackgray.defaults
 # without Bluetooth: USB only for now (BLE later, for Windows/macOS/Linux). The emulator (switch_to.sh qemu --m5basic)
 # runs this same board code: same screens, battery, no camera, no Bluetooth.
+# Release build (ruby-1.0.6): no CONFIG_DEBUG_MODE, so no debug_* RPC (debug_set_mnemonic, debug_clean_reset, ...) and the
+# network restriction applies. A debug build for tests: docker build --build-arg RUBY_DEBUG=1 (Dockerfile.m5basic).
 CONFIG_ADC_CAL_EFUSE_TP_ENABLE=n
 CONFIG_ADC_CAL_EFUSE_VREF_ENABLE=n
 CONFIG_ADC_CAL_LUT_ENABLE=n
@@ -19,7 +21,6 @@ CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
 CONFIG_COMPILER_WARN_WRITE_STRINGS=y
-CONFIG_DEBUG_MODE=y
 CONFIG_EFUSE_CODE_SCHEME_COMPAT_NONE=y
 CONFIG_ESP32_REV_MIN_1=y
 CONFIG_ESP32_UNIVERSAL_MAC_ADDRESSES_TWO=y

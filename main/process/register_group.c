@@ -16,6 +16,7 @@
 
 #include <ctype.h>
 #include <sodium/utils.h>
+#include <wally_script.h>
 
 // Ruby: register a DistributedCryptography group: Taproot, or SegWit Delegated (see group.h and RUBY-GROUPS.md)
 //
@@ -143,6 +144,12 @@ static bool group_rpc_parse(
 
     if (!group_shape_valid(group->type, num_signers, threshold)) {
         *errmsg = threshold > num_signers ? "Invalid threshold" : "Too many combinations of signers for Ruby";
+        return false;
+    }
+
+    // Ruby signs only scripts of at most 520 bytes (WALLY_SCRIPTSIG_MAX_LEN): never register a group it can not sign
+    if (group_type_is_segwit(group->type) && GROUP_SEGWIT_SCRIPT_LEN(num_signers) > WALLY_SCRIPTSIG_MAX_LEN) {
+        *errmsg = "Too many members: Ruby signs a Delegated group of at most 14 members";
         return false;
     }
 

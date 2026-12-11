@@ -14,6 +14,7 @@
 
 #include <esp_app_desc.h>
 #include <esp_chip_info.h>
+#include <esp_heap_caps.h>
 #include <esp_idf_version.h>
 #include <esp_mac.h>
 #include <esp_ota_ops.h>
@@ -33,7 +34,8 @@ void build_version_info_reply(const void* ctx, CborEncoder* container)
 #ifdef CONFIG_DEBUG_MODE
     const uint8_t num_version_fields = 23;
 #else
-    const uint8_t num_version_fields = 16;
+    // Ruby: JADE_FREE_SPIRAM also in a release build (below)
+    const uint8_t num_version_fields = 17;
 #endif
 
     CborEncoder map_encoder;
@@ -136,10 +138,14 @@ void build_version_info_reply(const void* ctx, CborEncoder* container)
     add_uint_to_map(&map_encoder, "JADE_FREE_DRAM", heap_caps_get_free_size(MALLOC_CAP_DEFAULT | MALLOC_CAP_INTERNAL));
     add_uint_to_map(
         &map_encoder, "JADE_LARGEST_DRAM", heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT | MALLOC_CAP_INTERNAL));
-    add_uint_to_map(&map_encoder, "JADE_FREE_SPIRAM", heap_caps_get_free_size(MALLOC_CAP_DEFAULT | MALLOC_CAP_SPIRAM));
     add_uint_to_map(
         &map_encoder, "JADE_LARGEST_SPIRAM", heap_caps_get_largest_free_block(MALLOC_CAP_DEFAULT | MALLOC_CAP_SPIRAM));
 #endif // CONFIG_DEBUG_MODE
+
+    // Ruby: the application learns the message limit from this field (0 = no PSRAM: the 17 KB input buffer of the
+    // M5Stack Basic; > 0 = PSRAM: 401 KB, the M5Stack FIRE) and refuses a payment Ruby could not take before sending
+    // it (RubyClient.LearnLimits). So it is reported by the release build too, not only with CONFIG_DEBUG_MODE.
+    add_uint_to_map(&map_encoder, "JADE_FREE_SPIRAM", heap_caps_get_free_size(MALLOC_CAP_DEFAULT | MALLOC_CAP_SPIRAM));
 
     cberr = cbor_encoder_close_container(container, &map_encoder);
     JADE_ASSERT(cberr == CborNoError);

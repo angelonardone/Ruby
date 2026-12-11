@@ -8,6 +8,43 @@ The firmware version shown on the device and returned as `JADE_VERSION` by `get_
 Jade's tags (`1.0.41`, …) are ignored, so merging upstream Jade does not change Ruby's version. The protocol keeps
 Jade's names (`JADE_VERSION`, `JADE_STATE`, …) on purpose: clients depend on them.
 
+## [ruby-1.0.6] - 2026-12-11
+
+ruby-1.0.5 plus the master's requests R1 and R2 of 2026-12-10 (DistributedCryptography docs
+`ruby-machine-requests.md`). Blockstream Jade stays at `661fa0fa` (the 19 newer upstream commits are for a later
+version).
+
+### Release firmware without the debug handlers (R1)
+
+- The boards' builds (`configs/sdkconfig_ruby_m5basic.defaults`, `configs/sdkconfig_ruby_m5fire.defaults`,
+  `Dockerfile.m5basic`, `Dockerfile.m5fire`) are **release** builds: no `CONFIG_DEBUG_MODE`. Up to 1.0.5 they had it,
+  so Ruby answered, before the PIN, `debug_set_mnemonic` (load words sent by the computer), `debug_clean_reset` (wipe
+  Ruby), `debug_handshake`, `debug_selfcheck`, `debug_scan_qr` and `get_bip85_rsa_entropy`, and `get_otp_code` took
+  an `override` counter / time. A release build has none of them (they are compiled out: Ruby answers *Unknown
+  method*), and it **restricts Ruby to the network type** of its first unlock (a TestNet / RegTest Ruby refuses
+  MainNet and the other way round), as Blockstream's release Jade.
+- A debug build of a board, for tests only: `docker build --build-arg RUBY_DEBUG=1 -f Dockerfile.m5basic ...`.
+- The emulators stay debug builds (TestRuby and the CI need the debug handlers); `tools/switch_to.sh qemu ... --release`
+  builds an emulator without them, as the boards (used to test the application against the release firmware).
+- `get_version_info` reports `JADE_FREE_SPIRAM` in a release build too (the other memory fields stay debug only): the
+  application learns from it the largest message Ruby takes (17 KB without PSRAM, 401 KB with PSRAM) and refuses a
+  payment that would not fit before sending it. Without it, a release Ruby would have been sent payments it can not
+  take.
+
+### Delegated groups Ruby can not sign are refused at registration (R2)
+
+- `register_group` type `segwit-delegated`: at most **14 members**. The witness script is 41 + 34 x members bytes and
+  Ruby / Jade sign only scripts of at most 520 bytes (`WALLY_SCRIPTSIG_MAX_LEN`), so 1.0.5 registered groups of 15 or
+  16 members it could never sign. Now: *Too many members: Ruby signs a Delegated group of at most 14 members*.
+- Multi Signature (`register_multisig`) was already limited to 15 signers (`MAX_ALLOWED_SIGNERS`, script 513 bytes);
+  the Taproot groups are limited by their leaves (`MAX_GROUP_LEAVES`); the Time Encrypted Vault is not registered.
+
+### The emulator's screens name USB (R4)
+
+- The PIN screen names the interface that asks (since 1.0.5): *Unlock Ruby (USB)* on a board. The emulator showed
+  *Unlock Ruby (QEMU_TCP)*; it now shows *(USB)* too, as the board it emulates (the documentation's pictures come
+  from it). `get_version_info` still reports `JADE_INTERFACE` `QEMU_TCP`.
+
 ## [ruby-1.0.5] - 2026-12-10
 
 ruby-1.0.4 plus the SegWit default of the DistributedCryptography application (its docs `segwit-default.md` and

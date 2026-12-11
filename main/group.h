@@ -102,4 +102,10 @@ bool group_type_is_segwit(uint8_t type);
 // The type is valid and the number of signers / threshold fit it
 bool group_shape_valid(uint8_t type, size_t num_signers, size_t threshold);
 
+// Ruby (and Jade) sign an input only when its script is at most WALLY_SCRIPTSIG_MAX_LEN (520) bytes (sign_psbt.c,
+// is_valid_input_signing_script). The witness script of a SegWit Delegated group is 41 + 34 x members bytes, so at
+// most 14 members can be signed. register_group refuses a larger group (it could never be signed on Ruby).
+#define GROUP_SEGWIT_SCRIPT_LEN(num_signers) (41 + 34 * (num_signers))
+#define GROUP_SEGWIT_MAX_SIGNABLE_SIGNERS 14
+
 #endif /* GROUP_H_ */

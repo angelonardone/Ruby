@@ -257,7 +257,10 @@ Taproot (no new Taproot groups; the existing ones still open and spend). Its **D
   nothing new. With several coins the previous transactions must come too (Jade's segwit fee check, merged in 1.0.5),
   else Ruby warns "Fee may be higher than shown";
 - registration: `register_group` type `segwit-delegated`, the same record as the Taproot groups (owner + members, both
-  chains), `group_get_script` builds the P2WSH; 2 to 16 members, any k;
+  chains), `group_get_script` builds the P2WSH; 2 to 14 members, any k (since ruby-1.0.6: a group of 15 or 16
+  members is refused with *Too many members: Ruby signs a Delegated group of at most 14 members*, because its witness
+  script, 41 + 34 x members bytes, would be over the 520 bytes Ruby and Jade sign; 1.0.5 registered them but could not
+  sign them);
 - in `sign_psbt` a P2WSH input that is the address of a registered SegWit group at Ruby's key path counts as a group
   input, so the group's change (the change chain, with Ruby's key path on the output) is not shown. Searched once per
   payment.
@@ -285,7 +288,7 @@ logs it; `RubyClient.Log` receives it).
   refused), the HSM of m/84' (pubkeys, rotation independent of m/86', 7000' refused by `get_xpub`), a BIP84 payment
   with 2 coins and change, the SegWit Delegated group with a Ruby member (last and first signer, with and without the
   previous transactions), a Ruby owner (BIP84 and BIP86 chains), the registration (Ruby's addresses = the library's,
-  receiving and change, 16 members k 9), the Time Encrypted Vault P2WSH with a Ruby owner and a Ruby bounty member
+  receiving and change, 14 members k 9; since 1.0.6 15 and 16 members refused), the Time Encrypted Vault P2WSH with a Ruby owner and a Ruby bounty member
   (the KEY in the witness), every payment mined. 44 PASS.
 
 - MuSig2 (2026-11-17): `TESTRUBY_GROUPS=musig2 dotnet run -c Release -- groups tcp:127.0.0.1:<port>` (`MuSig2Tests`):

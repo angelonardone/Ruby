@@ -6,6 +6,7 @@
 # buffer over 256 bytes must use JADE_*_DRAM (see DC-docs docs/ruby-psram.md). 256 / 65536 are the values of the
 # production Jade v2 and of the PSRAM emulator (switch_to.sh --psram) that was tested and audited; the ESP-IDF
 # defaults (16384 / 32768) fill the internal RAM sooner. The NVS cache stays in internal RAM.
+# Release build (ruby-1.0.6): no CONFIG_DEBUG_MODE (see sdkconfig_ruby_m5basic.defaults); debug: --build-arg RUBY_DEBUG=1.
 CONFIG_ADC_CAL_EFUSE_TP_ENABLE=n
 CONFIG_ADC_CAL_EFUSE_VREF_ENABLE=n
 CONFIG_ADC_CAL_LUT_ENABLE=n
@@ -24,7 +25,6 @@ CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT=y
 CONFIG_COMPILER_OPTIMIZATION_SIZE=y
 CONFIG_COMPILER_STACK_CHECK_MODE_STRONG=y
 CONFIG_COMPILER_WARN_WRITE_STRINGS=y
-CONFIG_DEBUG_MODE=y
 CONFIG_EFUSE_CODE_SCHEME_COMPAT_NONE=y
 CONFIG_ESP32_REV_MIN_1=y
 CONFIG_ESP32_UNIVERSAL_MAC_ADDRESSES_TWO=y

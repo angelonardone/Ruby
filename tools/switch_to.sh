@@ -18,6 +18,7 @@ WEBDISPLAY=""
 WEBDISPLAY_LARGER=""
 M5BASIC=""
 SKIP_RECONFIGURE=""
+RELEASE=""
 
 function usage {
     if [ -n "$1" ]; then
@@ -39,6 +40,7 @@ function usage {
     echo "    --webdisplay-larger Provide a larger device display for --webdisplay"
     echo "    --m5basic    Emulate the M5Stack Basic board (320x240, buttons A/B/C, battery, no camera) - as the real one"
     echo "    --webdisplay-m5basic Same as --webdisplay --m5basic"
+    echo "    --release    Ruby: no CONFIG_DEBUG_MODE, as the release firmware of the boards (not with --ci)"
     echo "COMMON OPTIONS:"
     echo "    --dev        Development (non-production) device (mandatory for qemu)"
     echo "    --ci         Automatically execute the default UX action for CI testing"
@@ -109,6 +111,7 @@ while true; do
         --m5basic) M5BASIC=1; shift ;;
         --webdisplay-m5basic) WEBDISPLAY=1; M5BASIC=1; shift ;;
         --skip-reconfigure) SKIP_RECONFIGURE=1; shift ;;
+        --release) RELEASE=1; shift ;;
         -h | --help) usage ;;
         "") break ;;
         *) usage "unknown option ${1}" ;;
@@ -125,6 +128,8 @@ if [ "$CONFIG" = "qemu" ]; then
         usage "--[noradio|log-wifi|debug|jtag] must not be given for qemu"
     elif [ -n "$WEBDISPLAY" ] && [ -z "$PSRAM" ]; then
         usage "--[webdisplay|webdisplay-larger] require --psram"
+    elif [ -n "$RELEASE" ] && [ -n "$CI" ]; then
+        usage "--release must not be given with --ci (the CI build needs the debug handlers)"
     fi
 else
     # Jade v1.0, 1.1, or 2.0
@@ -324,6 +329,12 @@ if [ -n "$M5BASIC" ]; then
     set_config CONFIG_BOARD_TYPE_QEMU_M5BASIC y
     set_config CONFIG_HAS_CAMERA n
     remove_config CONFIG_BOARD_TYPE_QEMU
+fi
+if [ -n "$RELEASE" ]; then
+    # Ruby: the emulator without the debug handlers, as the release firmware of the boards (ruby-1.0.6)
+    echo "updating config file for a release-like build (no CONFIG_DEBUG_MODE) ..."
+    remove_config CONFIG_DEBUG_MODE
+    remove_config_if_present CONFIG_DEBUG_UNATTENDED_CI
 fi
 if [ -n "$UNAMALGAMATED" ]; then
     echo "updating config file for unamalgamated build ..."
