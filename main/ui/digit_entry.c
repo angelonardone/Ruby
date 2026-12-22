@@ -16,7 +16,7 @@ enum {
 static inline bool entry_invert_navigation(void)
 {
 #if defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAY) || defined(CONFIG_BOARD_TYPE_TTGO_TDISPLAYS3)                             \
-    || defined(CONFIG_BOARD_TYPE_M5_STICKC_PLUS_2)
+    || defined(CONFIG_BOARD_TYPE_M5_STICKC_PLUS_2) || defined(CONFIG_BOARD_TYPE_QEMU_TDISPLAYS3)
     // These boards need to locally invert navigation so number entry matches the rest of the UI.
     return true;
 #else

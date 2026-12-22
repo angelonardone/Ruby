@@ -168,7 +168,8 @@ static void send_async(void* unused)
 void qemu_display_flush(void)
 {
     JADE_ASSERT(pixels);
-    if (!requires_flush || !resp_arg) {
+    // Ruby: nothing to send before a browser has connected (resp_arg->hd is set by the websocket handler)
+    if (!requires_flush || !resp_arg || !resp_arg->hd) {
         return;
     }
     requires_flush = false;
@@ -181,7 +182,9 @@ void qemu_display_init(void)
     JADE_ASSERT(!packet_payload);
     pixels = JADE_MALLOC_PREFER_SPIRAM(sizeof(uint16_t) * DISPLAY_SIZE);
     packet_payload = JADE_MALLOC_PREFER_SPIRAM(QEMU_MAX_WS_SIZE);
-    resp_arg = JADE_MALLOC_PREFER_SPIRAM(sizeof(struct async_resp_arg));
+    // Ruby: zeroed (no connection yet). Uninitialised, qemu_display_flush() sent the first screens to a garbage server
+    // handle: harmless on the ESP32 emulators (their PSRAM starts zeroed), a crash on the esp32s3 one
+    resp_arg = JADE_CALLOC_PREFER_SPIRAM(1, sizeof(struct async_resp_arg));
 }
 
 static void setup_async_send(httpd_req_t* req)

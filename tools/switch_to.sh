@@ -24,7 +24,7 @@ function usage {
     if [ -n "$1" ]; then
         echo "error: $1" >&2
     fi
-    echo "${0} jade|jade_v1_1|jade_v2|jade_v2c|qemu [OPTIONS]"
+    echo "${0} jade|jade_v1_1|jade_v2|jade_v2c|qemu|qemu_tdisplays3 [OPTIONS]"
     echo "WARNING: THIS SCRIPT IS FOR JADE DEVELOPMENT ONLY";
     echo "JADE OPTIONS:"
     echo "    --noradio    Disable Bluetooth support"
@@ -41,6 +41,8 @@ function usage {
     echo "    --m5basic    Emulate the M5Stack Basic board (320x240, buttons A/B/C, battery, no camera) - as the real one"
     echo "    --webdisplay-m5basic Same as --webdisplay --m5basic"
     echo "    --release    Ruby: no CONFIG_DEBUG_MODE, as the release firmware of the boards (not with --ci)"
+    echo "QEMU_TDISPLAYS3 OPTIONS (Ruby: the LilyGO T-Display-S3 board code on an emulated esp32s3, PSRAM always on):"
+    echo "    --ci, --webdisplay, --release   as for qemu"
     echo "COMMON OPTIONS:"
     echo "    --dev        Development (non-production) device (mandatory for qemu)"
     echo "    --ci         Automatically execute the default UX action for CI testing"
@@ -94,6 +96,7 @@ while true; do
         jade_v2)    CONFIG=$1; ARCH="esp32s3"; shift ;;
         jade_v2c)   CONFIG=$1; ARCH="esp32s3"; shift ;;
         qemu)       CONFIG=$1; ARCH="esp32"; shift ;;
+        qemu_tdisplays3) CONFIG=$1; ARCH="esp32s3"; shift ;;
         --dev)      DEVELOPMENT="y"; shift ;;
         --noradio)  NORADIO=1; shift ;;
         --fakeprod)  FAKEPROD=1; shift ;;
@@ -122,7 +125,15 @@ if [ -z "${ARCH}" ]; then
     usage "No target architecture selected"
 fi
 
-if [ "$CONFIG" = "qemu" ]; then
+if [ "$CONFIG" = "qemu_tdisplays3" ]; then
+    # Ruby: QEMU running the T-Display-S3 board code (configs/sdkconfig_qemu_tdisplays3.defaults)
+    if [ -n "$NORADIO" ] || [ -n "$LOG" ] || [ -n "$DEBUG" ] || [ -n "$JTAG" ] || [ -n "$PSRAM" ] \
+        || [ -n "$WEBDISPLAY_LARGER" ] || [ -n "$M5BASIC" ] || [ -n "$FAKEPROD" ]; then
+        usage "only --dev, --ci, --webdisplay and --release can be given for qemu_tdisplays3"
+    elif [ -n "$RELEASE" ] && [ -n "$CI" ]; then
+        usage "--release must not be given with --ci (the CI build needs the debug handlers)"
+    fi
+elif [ "$CONFIG" = "qemu" ]; then
     # QEMU
     if [ -n "$NORADIO" ] || [ "$LOG" = "wifi" ] || [ -n "$DEBUG" ] || [ -n "$JTAG" ]; then
         usage "--[noradio|log-wifi|debug|jtag] must not be given for qemu"
@@ -144,13 +155,13 @@ fi
 
 # TODO: standardize the naming convention for prod/dev configs
 if [ -n "${DEVELOPMENT}" ]; then
-    if [ "$CONFIG" = "qemu" ]; then
+    if [ "$CONFIG" = "qemu" ] || [ "$CONFIG" = "qemu_tdisplays3" ]; then
         CONFIG_FILE="./configs/sdkconfig_${CONFIG}.defaults"
     else
         CONFIG_FILE="./configs/sdkconfig_dev_${CONFIG}.defaults"
     fi
 else
-    if [ "$CONFIG" = "qemu" ]; then
+    if [ "$CONFIG" = "qemu" ] || [ "$CONFIG" = "qemu_tdisplays3" ]; then
         usage "--dev must be given for qemu"
     fi
     CONFIG_FILE="./configs/production/sdkconfig_${CONFIG}_prod.defaults"
@@ -321,6 +332,24 @@ if [ -n "$PSRAM" ]; then
         # remove settings
         remove_config CONFIG_BOARD_TYPE_QEMU
     fi
+fi
+if [ "$CONFIG" = "qemu_tdisplays3" ] && [ -n "$WEBDISPLAY" ]; then
+    # Ruby: the T-Display-S3 screen and its two buttons in a web browser (main/qemu/display_tdisplays3.html);
+    # no camera, as the real board. PSRAM is always on in this config.
+    echo "updating config file for the T-Display-S3 webdisplay build ..."
+    remove_config_if_present CONFIG_COMPILER_OPTIMIZATION_CHECKS_SILENT
+    remove_config_if_present CONFIG_DEBUG_UNATTENDED_CI
+    remove_config_if_present CONFIG_ESP_ERR_TO_NAME_LOOKUP
+    remove_config_if_present CONFIG_ESP_SYSTEM_CHECK_INT_LEVEL_5
+    remove_config_if_present CONFIG_LWIP_IPV6
+    remove_config_if_present CONFIG_LWIP_NETIF_LOOPBACK
+    remove_config_if_present CONFIG_UART_ISR_IN_IRAM
+    set_config CONFIG_ESP_BROWNOUT_DET n
+    set_config CONFIG_ESP_INT_WDT n
+    set_config CONFIG_QEMU_WEB_DISPLAY y
+    set_config CONFIG_HAS_CAMERA n
+    set_config CONFIG_HTTPD_MAX_REQ_HDR_LEN 4096
+    set_config CONFIG_HTTPD_WS_SUPPORT y
 fi
 if [ -n "$M5BASIC" ]; then
     # Ruby: the emulator runs the code of the real M5Stack Basic: same layout and buttons, battery (emulated IP5306),

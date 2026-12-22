@@ -214,6 +214,11 @@ static void serial_writer(void* ignore)
 
 static bool serial_init_internal(void)
 {
+#ifdef CONFIG_BOARD_TYPE_QEMU_TDISPLAYS3
+    // Ruby: qemu does not emulate the ESP32-S3's USB controller (TinyUSB can not start). The T-Display-S3 emulator
+    // talks over TCP (qemu_tcp.c) as the ESP32 emulators; the real board's USB is tested on the board.
+    return true;
+#endif
     uint32_t reader_stack_size = 5 * 1024;
 #ifdef CONFIG_IDF_TARGET_ESP32S3
 #ifndef CONFIG_JADE_USE_USB_JTAG_SERIAL

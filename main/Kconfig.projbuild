@@ -128,6 +128,9 @@ menu "Blockstream Jade"
         config BOARD_TYPE_QEMU_M5BASIC
             bool "qemu emulation of the M5Stack Basic (320x240, three buttons, battery, no camera)"
             select HAS_BATTERY
+        config BOARD_TYPE_QEMU_TDISPLAYS3
+            bool "qemu emulation of the LilyGO T-Display-S3 (esp32s3, 320x170, two buttons, PSRAM, battery, no camera)"
+            select HAS_BATTERY
         config BOARD_TYPE_CUSTOM
             bool "Custom board"
             select CUSTOM_PINS
@@ -142,26 +145,27 @@ menu "Blockstream Jade"
             so an emulated board without camera (the M5Stack Basic) has no QR scanning, as the real board.
 
     config DISPLAY_QEMU_IMAGE
-        depends on BOARD_TYPE_QEMU || BOARD_TYPE_QEMU_LARGER || BOARD_TYPE_QEMU_M5BASIC
+        depends on BOARD_TYPE_QEMU || BOARD_TYPE_QEMU_LARGER || BOARD_TYPE_QEMU_M5BASIC || BOARD_TYPE_QEMU_TDISPLAYS3
         string "image used for qemu"
         default "jade"
         default "jadel" if BOARD_TYPE_QEMU_LARGER
 
     config DISPLAY_QEMU_HTML
-        depends on BOARD_TYPE_QEMU || BOARD_TYPE_QEMU_LARGER || BOARD_TYPE_QEMU_M5BASIC
+        depends on BOARD_TYPE_QEMU || BOARD_TYPE_QEMU_LARGER || BOARD_TYPE_QEMU_M5BASIC || BOARD_TYPE_QEMU_TDISPLAYS3
         string "web page (main/qemu/<name>.html) used for the qemu display"
         default "display_m5basic" if BOARD_TYPE_QEMU_M5BASIC
+        default "display_tdisplays3" if BOARD_TYPE_QEMU_TDISPLAYS3
         default "display"
 
     config DISPLAY_FULL_FRAME_BUFFER
         depends on SPIRAM
         bool "enables full display buffering (requires SPI ram) - faster but takes ram"
-        default y if SPIRAM && !BOARD_TYPE_QEMU && !BOARD_TYPE_QEMU_LARGER && !BOARD_TYPE_QEMU_M5BASIC && !BOARD_TYPE_M5_FIRE
+        default y if SPIRAM && !BOARD_TYPE_QEMU && !BOARD_TYPE_QEMU_LARGER && !BOARD_TYPE_QEMU_M5BASIC && !BOARD_TYPE_QEMU_TDISPLAYS3 && !BOARD_TYPE_M5_FIRE
 
     config DISPLAY_FULL_FRAME_BUFFER_DOUBLE
         depends on DISPLAY_FULL_FRAME_BUFFER
         bool "enables double full display buffering (requires SPI ram) - faster but takes double the ram than having a frame buffer ram"
-        default y if SPIRAM && DISPLAY_FULL_FRAME_BUFFER && !BOARD_TYPE_QEMU && !BOARD_TYPE_QEMU_LARGER && !BOARD_TYPE_QEMU_M5BASIC && !BOARD_TYPE_M5_FIRE
+        default y if SPIRAM && DISPLAY_FULL_FRAME_BUFFER && !BOARD_TYPE_QEMU && !BOARD_TYPE_QEMU_LARGER && !BOARD_TYPE_QEMU_M5BASIC && !BOARD_TYPE_QEMU_TDISPLAYS3 && !BOARD_TYPE_M5_FIRE
 
     config DISPLAY_TOUCHSCREEN
         bool "Set if touchscreen is available"
@@ -293,7 +297,8 @@ menu "Blockstream Jade"
             LCD (L3B rail), battery, etc.
 
     menu "Input Options"
-        visible if BOARD_TYPE_CUSTOM
+        # Ruby: also on the T-Display-S3, to choose OK = BOOT held (INPUT_ONE_BUTTON_MODE) instead of both buttons
+        visible if BOARD_TYPE_CUSTOM || BOARD_TYPE_TTGO_TDISPLAYS3
         config UI_WRAP_ALL_MENUS
             bool "Enable Scroll Wrapping for all Menus"
             help
@@ -378,7 +383,7 @@ menu "Blockstream Jade"
         bool "Enable Camera Functions"
         help
             Enables camera functionality
-            default y if BOARD_TYPE_JADE_V1_ANY || BOARD_TYPE_JADE_V2 || (QEMU_WEB_DISPLAY && !BOARD_TYPE_QEMU_M5BASIC) || BOARD_TYPE_M5_CORES3 || BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA || BOARD_TYPE_WS_TOUCH_LCD2
+            default y if BOARD_TYPE_JADE_V1_ANY || BOARD_TYPE_JADE_V2 || (QEMU_WEB_DISPLAY && !BOARD_TYPE_QEMU_M5BASIC && !BOARD_TYPE_QEMU_TDISPLAYS3) || BOARD_TYPE_M5_CORES3 || BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA || BOARD_TYPE_WS_TOUCH_LCD2
 
     menu "Camera Orientation"
         visible if HAS_CAMERA && BOARD_TYPE_CUSTOM
@@ -550,7 +555,7 @@ menu "Blockstream Jade"
         config DISPLAY_WIDTH
             int "Display width in pixels"
             range 0 640
-            default 320 if BOARD_TYPE_JADE_V2_ANY || BOARD_TYPE_QEMU_LARGER || BOARD_TYPE_QEMU_M5BASIC || BOARD_TYPE_M5_FIRE || BOARD_TYPE_M5_BLACK_GRAY || BOARD_TYPE_TTGO_TDISPLAYS3 || BOARD_TYPE_M5_CORES3 || BOARD_TYPE_M5_CORE2
+            default 320 if BOARD_TYPE_JADE_V2_ANY || BOARD_TYPE_QEMU_LARGER || BOARD_TYPE_QEMU_M5BASIC || BOARD_TYPE_M5_FIRE || BOARD_TYPE_M5_BLACK_GRAY || BOARD_TYPE_TTGO_TDISPLAYS3 || BOARD_TYPE_QEMU_TDISPLAYS3 || BOARD_TYPE_M5_CORES3 || BOARD_TYPE_M5_CORE2
             default 480 if BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA || BOARD_TYPE_WS_TOUCH_LCD35
             default 240
         config DISPLAY_HEIGHT
@@ -558,7 +563,7 @@ menu "Blockstream Jade"
             range 0 640
             default 135 if BOARD_TYPE_JADE_V1_ANY || BOARD_TYPE_TTGO_TDISPLAY || BOARD_TYPE_M5_STICKC_PLUS || BOARD_TYPE_M5_STICKC_PLUS_2
             default 240 if BOARD_TYPE_M5_FIRE || BOARD_TYPE_M5_BLACK_GRAY || BOARD_TYPE_M5_CORE2 || BOARD_TYPE_QEMU_M5BASIC
-            default 170 if BOARD_TYPE_JADE_V2_ANY || BOARD_TYPE_QEMU_LARGER || BOARD_TYPE_TTGO_TDISPLAYS3
+            default 170 if BOARD_TYPE_JADE_V2_ANY || BOARD_TYPE_QEMU_LARGER || BOARD_TYPE_TTGO_TDISPLAYS3 || BOARD_TYPE_QEMU_TDISPLAYS3
             default 200 if BOARD_TYPE_M5_CORES3 || BOARD_TYPE_TTGO_TWATCHS3
             default 222 if BOARD_TYPE_TTGO_TDISPLAYS3PROCAMERA
             default 280 if BOARD_TYPE_WS_TOUCH_LCD2 || BOARD_TYPE_WS_TOUCH_LCD35

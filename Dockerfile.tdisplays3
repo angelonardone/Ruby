@@ -1,0 +1,18 @@
+# Ruby firmware for the LilyGO T-Display-S3 (configs/sdkconfig_ruby_tdisplays3.defaults): ESP32-S3, PSRAM on.
+#   docker build -f Dockerfile.tdisplays3 -t ruby-tdisplays3-fw .
+#   docker create --name x ruby-tdisplays3-fw && docker cp x:/jade/build ./build-tdisplays3 && docker rm x
+#   debug build (tests only): docker build --build-arg RUBY_DEBUG=1 ...
+#   OK = BOOT held (instead of both buttons together): docker build --build-arg RUBY_LONGPRESS=1 ...
+# Flash with esptool (see dist/*/README.txt). No secure boot, no flash encryption, no eFuse is written.
+FROM blockstream/jade_builder@sha256:cbf0aabee7513dc8cad8f1d69a5e00f5b73bcd0965a44254627c0de4bfc8c4f2
+# RUBY_DEBUG=1: a debug build (CONFIG_DEBUG_MODE: debug_* RPCs, no network restriction) for tests only; the default
+# is the release build that goes to the users' boards.
+ARG RUBY_DEBUG=""
+ARG RUBY_LONGPRESS=""
+WORKDIR /jade
+COPY . .
+RUN rm -f sdkconfig sdkconfig.defaults && cp configs/sdkconfig_ruby_tdisplays3.defaults sdkconfig.defaults \
+ && if [ -n "$RUBY_DEBUG" ]; then echo "CONFIG_DEBUG_MODE=y" >> sdkconfig.defaults; fi \
+ && if [ -n "$RUBY_LONGPRESS" ]; then echo "CONFIG_INPUT_ONE_BUTTON_MODE=y" >> sdkconfig.defaults; fi \
+ && cd /opt/esp/idf && . ./export.sh && cd /jade && idf.py build \
+ && grep -E "CONFIG_IDF_TARGET=|CONFIG_DEBUG_MODE|BOARD_TYPE_TTGO_TDISPLAYS3=|CONFIG_INPUT_ONE_BUTTON_MODE|CONFIG_INPUT_BTN_|CONFIG_BT_ENABLED|CONFIG_HAS_CAMERA|CONFIG_HAS_BATTERY=|CONFIG_SPIRAM=|SPIRAM_ALLOW_BSS|SPIRAM_MALLOC_ALWAYSINTERNAL|TINYUSB_DESC_PRODUCT|SECURE_BOOT=|FLASH_ENCRYPTION_ENABLED=" sdkconfig || true

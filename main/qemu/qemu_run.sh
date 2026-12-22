@@ -46,14 +46,24 @@ if [ -n "$GDB" ]; then
     BG="&"
 fi
 
+# Ruby: the esp32s3 emulator (switch_to.sh qemu_tdisplays3) runs on qemu's esp32s3 machine with 8 MB of PSRAM, as
+# the T-Display-S3 (qemu emulates quad PSRAM: see configs/sdkconfig_qemu_tdisplays3.defaults); the ESP32 emulators
+# as before
+MACHINE="esp32"
+MEMORY="4M"
+if grep -q '^CONFIG_IDF_TARGET="esp32s3"' /jade/sdkconfig 2>/dev/null; then
+    MACHINE="esp32s3"
+    MEMORY="8M"
+fi
+
 qemu-system-xtensa $EXTRA_ARGS -nographic \
-    -machine esp32 \
-    -m 4M \
+    -machine ${MACHINE} \
+    -m ${MEMORY} \
     -drive file=${FLASH_IMAGE},if=mtd,format=raw \
     -nic user,model=open_eth,id=lo0,hostfwd=tcp:0.0.0.0:30122-:30122,hostfwd=tcp:0.0.0.0:30121-:30121 \
     -drive file=${EFUSE_IMAGE},if=none,format=raw,id=efuse \
-    -global driver=nvram.esp32.efuse,property=drive,value=efuse \
-    -global driver=timer.esp32.timg,property=wdt_disable,value=true \
+    -global driver=nvram.${MACHINE}.efuse,property=drive,value=efuse \
+    -global driver=timer.${MACHINE}.timg,property=wdt_disable,value=true \
     -serial pty $BG
     #-serial mon:stdio
 

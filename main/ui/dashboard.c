@@ -562,7 +562,7 @@ gui_activity_t* make_session_activity(void)
         { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
 
     btn_data_t menubtns[] = { { .txt = "Log Out", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SESSION_LOGOUT }
-#if !defined(CONFIG_ETH_USE_OPENETH) || defined(CONFIG_BOARD_TYPE_QEMU_M5BASIC)
+#if !defined(CONFIG_ETH_USE_OPENETH) || defined(CONFIG_BOARD_TYPE_QEMU_M5BASIC) || defined(CONFIG_BOARD_TYPE_QEMU_TDISPLAYS3)
         ,
         { .txt = "Sleep", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SESSION_SLEEP }
 #endif

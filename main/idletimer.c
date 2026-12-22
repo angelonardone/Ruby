@@ -148,9 +148,11 @@ static void idletimer_task(void* ignore)
                     continue;
                 }
 
-#if defined(CONFIG_DEBUG_UNATTENDED_CI) || (defined(CONFIG_ETH_USE_OPENETH) && !defined(CONFIG_BOARD_TYPE_QEMU_M5BASIC))
+#if defined(CONFIG_DEBUG_UNATTENDED_CI)                                                                                \
+    || (defined(CONFIG_ETH_USE_OPENETH) && !defined(CONFIG_BOARD_TYPE_QEMU_M5BASIC)                                    \
+        && !defined(CONFIG_BOARD_TYPE_QEMU_TDISPLAYS3))
                 // Don't reboot or power-off in unattended/ci build or in emulator
-                // (Ruby: the M5Stack Basic emulator does as the real board: locks by rebooting on USB power)
+                // (Ruby: the M5Stack Basic and T-Display-S3 emulators do as the real board: lock by rebooting on USB power)
                 action = SCREEN_DIMMED;
 #endif
             }

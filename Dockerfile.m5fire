@@ -10,5 +10,6 @@ ARG RUBY_DEBUG=""
 WORKDIR /jade
 COPY . .
 RUN rm -f sdkconfig sdkconfig.defaults && cp configs/sdkconfig_ruby_m5fire.defaults sdkconfig.defaults \
+ && if [ -n "$RUBY_DEBUG" ]; then echo "CONFIG_DEBUG_MODE=y" >> sdkconfig.defaults; fi \
  && cd /opt/esp/idf && . ./export.sh && cd /jade && idf.py build \
  && grep -E "CONFIG_DEBUG_MODE|BOARD_TYPE_M5_FIRE=|CONFIG_BT_ENABLED|CONFIG_HAS_CAMERA|CONFIG_HAS_BATTERY=|CONFIG_SPIRAM=|SPIRAM_ALLOW_BSS|SPIRAM_MALLOC_ALWAYSINTERNAL|SECURE_BOOT=|FLASH_ENCRYPTION_ENABLED=" sdkconfig || true
