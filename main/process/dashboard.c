@@ -116,6 +116,23 @@ static const char* device_name;
 extern esp_app_desc_t running_app_info;
 extern uint8_t macid[6];
 
+// Ruby: a debug build (CONFIG_DEBUG_MODE: debug_* RPCs, for the tests only, never a real wallet) must be seen at a
+// glance: its screens show "DEBUG " before the firmware version (in front, so a long version cut on a small screen
+// still shows it) and the home screen's footer label (version or wallet fingerprint) in red. Only what the screen
+// shows: the version reported to the application (JADE_VERSION of get_version_info) does not change.
+static const char* shown_fw_version(void)
+{
+#ifdef CONFIG_DEBUG_MODE
+    static char debug_version[sizeof(running_app_info.version) + 8];
+    if (!debug_version[0]) {
+        snprintf(debug_version, sizeof(debug_version), "DEBUG %s", running_app_info.version);
+    }
+    return debug_version;
+#else
+    return running_app_info.version;
+#endif
+}
+
 // Flag set when main thread is busy processing a message or awaiting user menu navigation
 #define MAIN_THREAD_ACTIVITY_NONE 0
 #define MAIN_THREAD_ACTIVITY_MESSAGE 1
@@ -337,12 +354,12 @@ static void update_home_screen(gui_view_node_t* status_light, gui_view_node_t* s
         gui_set_color(status_light, TFT_LIGHTGREY);
         gui_update_text(status_light, "J"); // Filled circle
         gui_update_text(status_text, "Initialized");
-        gui_update_text(label, running_app_info.version);
+        gui_update_text(label, shown_fw_version());
     } else if (home_screen_type == HOME_SCREEN_TYPE_UNINIT) {
         gui_set_color(status_light, GUI_BLOCKSTREAM_BUTTONBORDER_GREY);
         gui_update_text(status_light, "J"); // Filled circle
         gui_update_text(status_text, "Uninitialized");
-        gui_update_text(label, running_app_info.version);
+        gui_update_text(label, shown_fw_version());
     } else {
         JADE_ASSERT_MSG(false, "Unexpected home screen type: %u", home_screen_type);
     }
@@ -2051,7 +2068,7 @@ static void handle_info_detail_screen(const char* title, const char* detail)
     }
 }
 
-static void handle_display_fwversion(void) { handle_info_detail_screen("Firmware Version", running_app_info.version); }
+static void handle_display_fwversion(void) { handle_info_detail_screen("Firmware Version", shown_fw_version()); }
 
 static void handle_display_mac_address(void)
 {
@@ -2252,7 +2269,7 @@ static void handle_settings(const bool startup_menu)
         case BTN_SETTINGS_INFO:
         case BTN_SETTINGS_DEVICE_INFO_EXIT:
             // Change to 'Info' menu
-            act = make_info_activity(running_app_info.version);
+            act = make_info_activity(shown_fw_version());
             break;
 
         case BTN_SETTINGS_DEVICE_INFO:
@@ -2793,8 +2810,11 @@ void dashboard_process(void* process_ptr)
     gui_view_node_t* status_light = NULL;
     gui_view_node_t* status_text = NULL;
     gui_view_node_t* label = NULL;
-    gui_activity_t* const act_home = make_home_screen_activity(device_name, running_app_info.version,
+    gui_activity_t* const act_home = make_home_screen_activity(device_name, shown_fw_version(),
         &home_screen_selected_entry, &home_screen_next_entry, &status_light, &status_text, &label);
+#ifdef CONFIG_DEBUG_MODE
+    gui_set_color(label, TFT_RED); // Ruby: a debug build is seen at a glance (shown_fw_version)
+#endif
     JADE_ASSERT(home_screen_selected_entry.symbol);
     JADE_ASSERT(home_screen_selected_entry.text);
     JADE_ASSERT(home_screen_next_entry.symbol);
