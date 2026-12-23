@@ -26,7 +26,7 @@
 #include "../utils/util.h"
 #include "../utils/wally_ext.h"
 #include "../wallet.h"
-#ifdef CONFIG_IDF_TARGET_ESP32S3
+#ifdef CONFIG_RUBY_USB_STORAGE
 #include "usbhmsc/usbhmsc.h"
 #include "usbhmsc/usbmode.h"
 #endif
@@ -2227,7 +2227,7 @@ static void handle_settings(const bool startup_menu)
         case BTN_SETTINGS_WALLET_EXIT:
         case BTN_SETTINGS_AUTHENTICATION_EXIT:
         case BTN_SETTINGS_PINSERVER_EXIT:
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
         case BTN_SETTINGS_USBSTORAGE_EXIT:
 #endif
             // Change to base 'Settings' menu
@@ -2391,7 +2391,7 @@ static void handle_settings(const bool startup_menu)
             done = offer_pinserver_qr_unlock();
             break;
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
         case BTN_SETTINGS_USBSTORAGE:
             act = make_usbstorage_settings_activity(keychain_get()); // create menu
             break;

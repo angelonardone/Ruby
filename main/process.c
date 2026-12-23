@@ -94,7 +94,7 @@ bool write_ble(const uint8_t* msg, const size_t towrite, void* ignore);
 #if defined(CONFIG_FREERTOS_UNICORE) && defined(CONFIG_ETH_USE_OPENETH)
 bool write_qemu_tcp(const uint8_t* msg, const size_t length, void* ignore);
 #endif
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
 bool handle_ota_reply(const uint8_t* msg, const size_t len, void* ctx);
 #endif
 
@@ -110,7 +110,7 @@ static bool outbound_writer_is_allowed(const outbound_message_writer_fn_t writer
 #if defined(CONFIG_FREERTOS_UNICORE) && defined(CONFIG_ETH_USE_OPENETH)
     is_allowed |= writer == write_qemu_tcp;
 #endif
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
     is_allowed |= writer == handle_ota_reply;
 #endif
     return is_allowed;

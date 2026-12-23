@@ -28,7 +28,7 @@
 #include "process.h"
 #include "process/process_utils.h"
 #include "random.h"
-#ifdef CONFIG_IDF_TARGET_ESP32S3
+#ifdef CONFIG_RUBY_USB_STORAGE
 #include "usbhmsc/usbhmsc.h"
 #endif
 #include "sensitive.h"
@@ -232,7 +232,7 @@ static void boot_process(void)
     JADE_ASSERT(event_data);
     gui_activity_register_event(splash, GUI_EVENT, GUI_FRONT_CLICK_EVENT, sync_wait_event_handler, event_data);
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
     usbstorage_init();
 #endif
 

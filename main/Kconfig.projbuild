@@ -297,8 +297,7 @@ menu "Blockstream Jade"
             LCD (L3B rail), battery, etc.
 
     menu "Input Options"
-        # Ruby: also on the T-Display-S3, to choose OK = BOOT held (INPUT_ONE_BUTTON_MODE) instead of both buttons
-        visible if BOARD_TYPE_CUSTOM || BOARD_TYPE_TTGO_TDISPLAYS3
+        visible if BOARD_TYPE_CUSTOM
         config UI_WRAP_ALL_MENUS
             bool "Enable Scroll Wrapping for all Menus"
             help
@@ -366,6 +365,14 @@ menu "Blockstream Jade"
         help
             Enables USB JTAG serial rather than CDC tinyusb, implies no tinyusb/host storage/etc
             default n
+
+    # Ruby: Jade's "USB Storage" menu (firmware upgrade, sign a PSBT, export the xpub, from / to files on a USB stick;
+    # Jade turns it on for every ESP32-S3 board with a battery) is off on Ruby: everything goes through the
+    # application, as on the M5Stack boards (Angelo, 2026-12-23, for the T-Display-S3).
+    config RUBY_USB_STORAGE
+        bool "USB Storage menu (USB host: firmware / PSBT / xpub files on a USB stick)"
+        depends on IDF_TARGET_ESP32S3 && HAS_BATTERY
+        default n
 
     config JADE_FAKEPROD
         bool "Fakeprod, prod-like build with secureboot but dev flashable"

@@ -25,7 +25,7 @@ else()
     list(APPEND logo_files ${PROJECT_DIR}/logo/statusbar_small.bin.gz)
 endif()
 
-if (CONFIG_IDF_TARGET_ESP32S3)
+if (CONFIG_RUBY_USB_STORAGE)
     set(usbdir "usbhmsc")
 endif()
 

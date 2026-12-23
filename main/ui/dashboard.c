@@ -280,7 +280,7 @@ gui_activity_t* make_uninitialised_settings_activity(void)
         { .txt = NULL, .font = GUI_DEFAULT_FONT, .ev_id = GUI_BUTTON_EVENT_NONE } };
     // Ruby: no 'Temporary Signer' and no 'BIP39 Passphrase' (a Ruby wallet is its words, with a PIN and its oracle)
     btn_data_t menubtns[] = {
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
         { .txt = "USB Storage", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_USBSTORAGE },
 #endif
         { .txt = "Settings", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_PREFS }
@@ -307,7 +307,7 @@ gui_activity_t* make_unlocked_settings_activity(void)
 
     btn_data_t menubtns[] = { { .txt = "Wallet", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_WALLET },
         { .txt = "Device", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_DEVICE },
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
         { .txt = "USB Storage", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_USBSTORAGE },
 #endif
         { .txt = "Authentication", .font = GUI_DEFAULT_FONT, .ev_id = BTN_SETTINGS_AUTHENTICATION } };
@@ -328,7 +328,7 @@ gui_activity_t* make_wallet_settings_activity(void)
     return make_menu_activity("Wallet", hdrbtns, 2, menubtns, 2);
 }
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
 gui_activity_t* make_usbstorage_settings_activity(const bool unlocked)
 {
     btn_data_t hdrbtns[] = { { .txt = "=", .font = JADE_SYMBOLS_16x16_FONT, .ev_id = BTN_SETTINGS_USBSTORAGE_EXIT },
@@ -494,7 +494,7 @@ gui_activity_t* make_pinserver_activity(void)
     return make_menu_activity("Blind Oracle", hdrbtns, 2, menubtns, sizeof(menubtns) / sizeof(btn_data_t));
 }
 
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
 gui_activity_t* make_usb_connect_activity(const char* title)
 {
     JADE_ASSERT(title);

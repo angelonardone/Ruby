@@ -158,10 +158,10 @@ void __wrap_abort(void);
 #include "./ui/sign_tx.c"
 #include "./ui/signer.c"
 #include "./ui/update_pinserver.c"
-#if defined(CONFIG_IDF_TARGET_ESP32S3) && defined(CONFIG_HAS_BATTERY)
+#if defined(CONFIG_RUBY_USB_STORAGE)
 #include "./usbhmsc/usbhmsc.c"
 #include "./usbhmsc/usbmode.c"
-#endif // CONFIG_IDF_TARGET_ESP32S3 && CONFIG_HAS_BATTERY
+#endif // CONFIG_RUBY_USB_STORAGE
 #include "./utils/address.c"
 #include "./utils/cbor_rpc.c"
 #include "./utils/event.c"
